@@ -9,7 +9,14 @@ export type Slot = { amount: number; options: string[]; exclude: boolean; text: 
 const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'))
 export { sign }
 /** El dado de una estadística: la base son las caras y los bonos fijos van aparte. «1d5+3». */
-export const die = (base: number, bonus = 0, dice = '') => `1d${base}${bonus ? (bonus > 0 ? `+${bonus}` : bonus) : ''}${dice ? `+${dice}` : ''}`
+/** Junta los dados iguales y deja el bono fijo al final: «1d5+3+1d5» es «2d5+3». */
+export function tidy(expression: string): string {
+  const dice = new Map<string, number>()
+  let flat = 0
+  for (const [, s, n, , f] of expression.matchAll(/([+-]?)(\d+)(d(\d+))?/g)) { const k = s === '-' ? -n : +n; if (f) dice.set(f, (dice.get(f) ?? 0) + k); else flat += k }
+  return [...dice].filter(([, k]) => k).map(([f, k]) => `${k}d${f}`).join('+') + (flat ? (flat > 0 ? `+${flat}` : flat) : '')
+}
+export const die = (base: number, bonus = 0, dice = '') => tidy(`1d${base}${bonus < 0 ? bonus : `+${bonus}`}${dice ? `+${dice}` : ''}`)
 
 /** «+3 Arcano o Carisma.» → un hueco de +3 con dos opciones. */
 export function slots(r?: Race): Slot[] {
@@ -66,8 +73,8 @@ export function discordSheet(e: Row, p: Row | undefined, v: Row): string {
   const s = v.sheet, m = coins(s.money), genes = s.genes_json as Gene[], bag = BAGS.find(([n]) => n === s.bag)
   const classes = [...new Set(v.owned.map((t: Row) => t.class_name))].join(', ')
   const stat = (k: string) => {
-    const b = [[s.race_json[k], 'raza'], [v.class_bonus[k], 'clases'], [v.gene_bonus[k], 'genética'], [v.item_bonus[k], 'objetos'], [v.gear_bonus[k], 'equipo'], [s.bonuses_json[k], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
-    return `◇ **${k}:**\n   ➤ **Puntos base:** +${s.stats_json[k]} (1d${s.stats_json[k]})\n   ➤ **Bonificaciones:** ${b.length ? `${b.join(', ')} (${die(s.stats_json[k], v.bonus[k], v.dice[k])})` : v.dice[k] ? `+${v.dice[k]} equipo` : ''}`
+    const b = [[s.race_json[k], 'raza'], [v.class_bonus[k], 'clases'], [v.gene_bonus[k], 'genética'], [v.item_bonus[k], 'objetos'], [v.gear_bonus[k], 'equipo'], [s.bonuses_json[k], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`).concat(v.dice[k] ? [`+${tidy(v.dice[k])} de pasivas y equipo`] : [])
+    return `◇ **${k}:**\n   ➤ **Puntos base:** +${s.stats_json[k]} (1d${s.stats_json[k]})\n   ➤ **Bonificaciones:** ${b.length ? `${b.join(', ')} (${die(s.stats_json[k], v.bonus[k], v.dice[k])})` : ''}`
   }
   const gene = (good: boolean) => ['Anómalo', 'Basal', 'Corporal'].map((k, i) => { const g = genes.filter((x) => x.good === good && x.kind === k); return `➣ **\`${'ⒶⒷⒸ'[i]}\`** ${g.map((x) => `\`[ T${x.tier} | ${good ? '-' : '+'}${x.tier} PR ]\` ${x.name}`).join(', ') || 'Ninguno'}` }).join('\n')
   const levels = [...new Set<number>(v.owned.map((t: Row) => t.level))].sort((a, b) => a - b)
@@ -79,7 +86,7 @@ export function discordSheet(e: Row, p: Row | undefined, v: Row): string {
     `${bar}\n**CLASES POR NIVEL**\n${bar}`, levels.map((l) => v.owned.filter((t: Row) => t.level === l).map((t: Row) => `➣ **\`[Lvl. ${l}]\`** ${t.class_name} — **${t.name}**`).join('\n')).join('\n') || 'Sin clase',
     ...(genes.length ? [`${bar}\n**FICHA GENÉTICA**\n${bar}`, `➤ **RASGOS POSITIVOS:**\n${gene(true)}`, `➤ **RASGOS NEGATIVOS:**\n${gene(false)}`, `➤ **PR Total:** ${pr(genes)}`] : []),
     head('DINERO'), ['cobre', 'plata', 'oro', 'platino'].map((k) => `➤ **${k[0].toUpperCase() + k.slice(1)}:** ${m[k]} monedas`).join('\n'),
-    ...(s.gear_json.length ? [head('EQUIPO'), s.gear_json.map((g: Gear) => `➤ **${g.name}**, ${g.sub || typeOf(g)?.name || ''} ${g.quality}${g.on ? ', puesto' : ''}\n   ➣ ${[...adds(g), ...g.minerals.filter((m) => !counts(m.text)).map((m) => `${m.name}: ${m.text}`)].join(' | ')}`).join('\n')] : []),
+    ...(s.gear_json.length ? [head('EQUIPO'), s.gear_json.map((g: Gear) => `➤ **${g.name}**, ${g.sub || typeOf(g)?.name || ''} ${g.quality}${g.on ? ', puesto' : ''}\n   ➣ ${[...adds(g), ...g.minerals.filter((m) => !counts(m.text, g.kind)).map((m) => `${m.name}: ${m.text}`)].join(' | ')}`).join('\n')] : []),
     head('INVENTARIO'), Array.from({ length: Math.max(s.bag, s.items_json.length) }, (_, i) => `➤ **Slot ${i + 1}:** ${s.items_json[i]?.name ? `${s.items_json[i].name} (${s.items_json[i].qty})${s.items_json[i].on ? ', puesto' : ''}` : 'Vacío'}`).join('\n'),
     ...([['escaramuza', 'ESCARAMUZAS'], ['magia', 'MAGIAS'], ['requiem', 'RÉQUIEMS'], ['otro', 'OTROS']].flatMap(([k, t]) => { const l = s.powers_json.filter((x: Row) => x.kind === k); return l.length ? [head(t), l.map((x: Row) => `➤ **${x.name}**${x.tag ? ` (${x.tag})` : ''}`).join('\n')] : [] })),
     ...(s.inventory.trim() ? [s.inventory.trim()] : []),

@@ -382,9 +382,9 @@ fn crea_un_personaje_segun_la_ficha_y_lo_deshace_entero() {
         "genes_json": [{"name": "Definido", "tier": 1, "good": true, "bonuses": {"Fuerza": 5}}, {"name": "Inestabilidad Morfológica", "tier": 3, "good": false, "bonuses": {}, "life": 4}]}));
     let sh = t.list("sheets", json!({"character_id": id})).remove(0);
     let v = t.ok("sheet.view", json!({"id": sh["id"]}));
-    // El dado sigue siendo 1d5: raza y genética van aparte. Tirar «1dFuerza» da entre 8 y 12.
+    // El dado sigue siendo 1d5: raza y genética van aparte. Con el 1d5 de Guerrero, tirar «1dFuerza» da entre 9 y 17.
     assert_eq!((&v["sheet"]["stats_json"]["Fuerza"], &v["bonus"]["Fuerza"], &v["bonus"]["Carisma"]), (&json!(5), &json!(7), &json!(0)));
-    for _ in 0..40 { let r = t.ok("roll", json!({"expression": "1dFuerza", "sheet_id": sh["id"], "stats": {}})); assert!((8..=12).contains(&r["total"].as_i64().unwrap())); }
+    for _ in 0..40 { let r = t.ok("roll", json!({"expression": "1dFuerza", "sheet_id": sh["id"], "stats": {}})); assert!((9..=17).contains(&r["total"].as_i64().unwrap())); }
     let e = t.ok("combat.create", json!({"title": "Prueba"}));
     let e = t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": sh["id"], "side": "A"}));
     let f = &e["state_json"]["fighters"][0];
@@ -568,5 +568,26 @@ fn el_equipo_puesto_suma_en_la_hoja_y_llega_al_combate() {
     let e = t.ok("combat.create", json!({"title": "Prueba"}));
     t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
     let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();
+    // Los dados del arma, de otras piezas y de las pasivas se tiran; los iguales se juntan.
     assert_eq!((&f["weapons"], &f["def_extra"], &f["reduce"]), (&json!([{"name": "Ocarina del Bosque", "stat": "Carisma", "extra": "", "damage": "Normal"}]), &json!("1d10+1"), &json!(5)));
+}
+#[test]
+fn las_pasivas_que_siempre_cuentan_llegan_a_los_dados() {
+    let t = T::new();
+    let me = t.person("Bran");
+    let id = t.ok("sheet.create", json!({"character_id": me}));
+    let class = |n: &str, tier: i64| { let c = t.list("classes", json!({"name": n}))[0]["id"].clone(); t.list("class_tiers", json!({"class_id": c, "tier": tier}))[0]["id"].clone() };
+    t.save("sheet_tiers", json!({"sheet_id": id, "tier_id": class("Guerrero", 0), "level": 0}));
+    t.save("sheet_tiers", json!({"sheet_id": id, "tier_id": class("Arconte", 4), "level": 0}));
+    t.save("sheets", json!({"id": id, "stats_json": {"Fuerza": 20, "Constitución": 10, "Inteligencia": 5, "Arcano": 12, "Carisma": 5, "Destreza": 5}, "gear_json": [
+        {"id": "e", "kind": "arma", "name": "Espada", "on": true, "stats": ["Fuerza"], "damage": "Normal", "attack": 1, "attack_dice": ["1d5", "1d5"]},
+        {"id": "r", "kind": "joyeria", "name": "Anillo", "on": true, "stats": [], "attack_dice": ["1d4"], "defense_dice": ["1d5"]}]}));
+    let v = t.ok("sheet.view", json!({"id": id}));
+    assert_eq!((&v["dice"]["Fuerza"], &v["dice"]["Carisma"], &v["class_dice"]["Fuerza"][0]), (&json!("1d5+2"), &json!(""), &json!({"text": "1d5", "from": "Guerrero"})));
+    let r = t.ok("roll", json!({"expression": "1dFuerza", "sheet_id": id, "stats": {}}));
+    assert_eq!(r["expression"], "1dFuerza+1d5+2");
+    let e = t.ok("combat.create", json!({"title": "Prueba"}));
+    t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
+    let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();
+    assert_eq!((&f["weapons"][0]["extra"], &f["atk_extra"], &f["def_extra"]), (&json!("2d5+1"), &json!("1d4"), &json!("1d5")));
 }

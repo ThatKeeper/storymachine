@@ -1,6 +1,7 @@
 // Armas, armaduras, escudos y joyería según «Items y minería»: tipos, ranuras, calidad, yunque y la plantilla de Discord.
 import type { Thing } from './catalogo'
 import { fold } from './codice'
+import { tidy } from './ficha'
 import { STATS } from './ui'
 
 export type Kind = 'arma' | 'armadura' | 'escudo' | 'joyeria'
@@ -9,7 +10,7 @@ export type Gear = {
   id: string; kind: Kind; type: string; name: string; sub: string; text: string; from: string; link: string
   quality: string; stat: string; ups: number; minerals: Mineral[]; on: boolean
   /** Lo que se deduce de lo anterior y usa el núcleo. */
-  stats?: string[]; damage?: string; dance?: string; bonuses?: Record<string, number>; dice?: Record<string, string[]>; life?: number; attack?: number; defense?: number; reduce?: number
+  stats?: string[]; damage?: string; dance?: string; bonuses?: Record<string, number>; dice?: Record<string, string[]>; life?: number; attack?: number; defense?: number; attack_dice?: string[]; defense_dice?: string[]; reduce?: number
 }
 export type Type = { id: string; kind: Kind; name: string; hands: number; stats: string[]; damage?: string; slots: number; cost: string; notes: string[]; words: RegExp; eg?: string; reduce?: number; dice?: string }
 
@@ -48,47 +49,59 @@ export const plusOf = (g: Gear) => QUALITY.indexOf(g.quality) + 1 + g.ups
 export const blankGear = (kind: Kind = 'arma', type = ''): Gear => ({ id: crypto.randomUUID(), kind, type, name: '', sub: '', text: '', from: '', link: '', quality: 'Común', stat: TYPES.find((t) => t.id === type)?.stats[0] ?? '', ups: 0, minerals: [], on: false })
 
 const statOf = (s: string) => { const f = fold(s).trim(); return STATS.find((x) => fold(x) === f || (f.length >= 3 && fold(x).startsWith(f.replace(/\.$/, '')))) }
-type Sum = { bonuses: Record<string, number>; dice: Record<string, string[]>; life: number; attack: number; defense: number; reduce: number }
+type Sum = { bonuses: Record<string, number>; dice: Record<string, string[]>; life: number; attack: number; defense: number; attack_dice: string[]; defense_dice: string[]; reduce: number }
+const none = (): Sum => ({ bonuses: {}, dice: {}, life: 0, attack: 0, defense: 0, attack_dice: [], defense_dice: [], reduce: 0 })
+const FILL = /^(?:y|a|al|en|de|del|la|las|el|los|su|sus|tu|tus|todas?|todos?|tiradas?|adicional(?:es)?|extra|estadisticas?|bono|puntos?)$/, HIT = /^(?:armas?|ataques?|dano|golpes?)$/, GUARD = /^(?:defensas?|armaduras?|escudos?)$/
 /** Suma solo lo que siempre se aplica. Un efecto con condiciones («al sanar…») se lee, no se calcula. */
-export function effect(text: string, s: Sum): boolean {
+export function effect(text: string, s: Sum, kind: Kind): boolean {
   let all = true
-  for (const p of fold(text).replace(/\.\s*$/, '').split(/ y (?=\+|aumenta)/)) {
-    const st = /^\+\s*(\d+)(d\d+)?\s+(?:a|al|en|de)?\s*(?:las\s+)?(?:tiradas? de\s+)?(\p{L}+)$/u.exec(p.trim()), who = st && statOf(st[3])
-    const life = /^(?:aumenta la )?vida maxima en \+?(\d+)(?: puntos)?$/.exec(p.trim().replace(/^\+(\d+) (?:a|de) (?:la )?vida(?: maxima)?$/, 'vida maxima en +$1')), cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano total recibido/.exec(p.trim())
-    if (st && who) { if (st[2]) (s.dice[who] ??= []).push(st[1] + st[2]); else s.bonuses[who] = (s.bonuses[who] ?? 0) + +st[1] }
-    else if (st && !st[2] && /^(ataque|defensa)$/.test(st[3])) s[st[3] === 'ataque' ? 'attack' : 'defense'] += +st[1]
-    else if (life) s.life += +life[1]
-    else if (cut) s.reduce += +cut[1]
-    else all = false
+  for (const raw of fold(text).replace(/\.\s*$/, '').split(/ y (?=\+|aumenta|suma)|,\s*(?=\+)/)) {
+    const p = raw.trim().replace(/^(?:permite sumar|suma|otorga|da|gana)\s+(?:un\s+)?/, '')
+    const life = /^(?:aumenta la )?vida maxima en \+?(\d+)(?: puntos)?$/.exec(p.replace(/^\+(\d+) (?:a|de) (?:la )?vida(?: maxima)?$/, 'vida maxima en +$1')), cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano total recibido/.exec(p)
+    if (life) { s.life += +life[1]; continue }
+    if (cut) { s.reduce += +cut[1]; continue }
+    const m = /^\+?\s*(\d+)(d\d+)?(?:\s+(.*))?$/.exec(p), words = (m?.[3] ?? '').split(/[\s/,]+/).filter((x) => x && !FILL.test(x)), stats = words.map(statOf)
+    // «+1d5» a secas es de la propia pieza: ataque en un arma, defensa en una armadura o un escudo.
+    const own = !words.length, hit = own ? kind === 'arma' : words.some((x) => HIT.test(x)), guard = own ? kind === 'armadura' || kind === 'escudo' : words.some((x) => GUARD.test(x))
+    if (!m) all = false
+    else if (stats.length && stats.every(Boolean)) for (const w of stats as string[]) { if (m[2]) (s.dice[w] ??= []).push(m[1] + m[2]); else s.bonuses[w] = (s.bonuses[w] ?? 0) + +m[1] }
+    else if ((hit || guard) && words.every((x) => HIT.test(x) || GUARD.test(x))) {
+      if (hit) { if (m[2]) s.attack_dice.push(m[1] + m[2]); else s.attack += +m[1] }
+      if (guard) { if (m[2]) s.defense_dice.push(m[1] + m[2]); else s.defense += +m[1] }
+    } else all = false
   }
   return all
 }
-export const counts = (text: string) => effect(text, { bonuses: {}, dice: {}, life: 0, attack: 0, defense: 0, reduce: 0 })
+export const counts = (text: string, kind: Kind) => effect(text, none(), kind)
 /** Calcula lo que aporta la pieza y lo guarda con ella. */
 export function seal(g: Gear): Gear {
-  const t = typeOf(g), s: Sum = { bonuses: g.stat ? { [g.stat]: plusOf(g) } : {}, dice: t?.dice ? { [C]: [t.dice] } : {}, life: 0, attack: 0, defense: 0, reduce: t?.reduce ?? 0 }
+  const t = typeOf(g), s: Sum = { ...none(), bonuses: g.stat ? { [g.stat]: plusOf(g) } : {}, dice: t?.dice ? { [C]: [t.dice] } : {}, reduce: t?.reduce ?? 0 }
   const minerals = g.minerals.filter((m) => m.name.trim() || m.text.trim())
-  for (const m of minerals) effect(m.text, s)
+  for (const m of minerals) effect(m.text, s, g.kind)
   const f = fold(`${g.sub} ${g.text}`), dance = t?.id !== 'musical' ? undefined : /(aer|cor)\w*fono/.test(f) ? 'Cortante' : /(membran|idi)\w*fono/.test(f) ? 'Contundente' : undefined
   return { ...g, minerals, name: g.name.trim(), stats: t?.stats ?? [], damage: t?.damage, dance, ...s }
 }
 /** «+3 Carisma, +1d5 Carisma, +10 de vida» */
 export function adds(g: Gear): string[] {
   const x = seal(g)
-  return [...Object.entries(x.bonuses!).filter(([, n]) => n).map(([s, n]) => `+${n} ${s}`), ...Object.entries(x.dice!).flatMap(([s, d]) => d.map((y) => `+${y} ${s}`)), ...(x.life ? [`+${x.life} de vida`] : []), ...(x.attack ? [`+${x.attack} al atacar`] : []), ...(x.defense ? [`+${x.defense} al defender`] : []), ...(x.reduce ? [`−${x.reduce} al daño recibido`] : [])]
+  return [...Object.entries(x.bonuses!).filter(([, n]) => n).map(([s, n]) => `+${n} ${s}`), ...Object.entries(x.dice!).flatMap(([s, d]) => d.map((y) => `+${y} ${s}`)), ...(x.life ? [`+${x.life} de vida`] : []), ...[[x.attack, x.attack_dice, 'al atacar'], [x.defense, x.defense_dice, 'al defender']].flatMap(([n, d, t]) => { const y = tidy([...(d as string[]), n].join('+')); return y ? [`+${y.replace(/^\+/, '')} ${t}`] : [] }), ...(x.reduce ? [`−${x.reduce} al daño recibido`] : [])]
 }
-/** La tirada del arma o de la defensa: dado principal, sus bonos y dados, y la mitad de la segunda estadística. */
-export function rollOf(g: Gear, base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>): string {
-  const x = seal(g), [a, b] = x.stats ?? []
+const half = (g: Gear, base: Record<string, number>) => (g.stats?.[1] ? `1d${Math.max(1, Math.floor(base[g.stats[1]] / 2))}` : '')
+const join = (l: (string | number | undefined)[]) => tidy(l.filter(Boolean).join('+').replace(/\+-/g, '-'))
+/** La tirada del arma o de la defensa: dado principal, sus bonos y dados, y la mitad de la segunda estadística.
+    Un arma suma además lo que otras piezas puestas dan al atacar. */
+export function rollOf(g: Gear, base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>, gear: Gear[] = []): string {
+  const x = seal(g), a = x.stats?.[0]
   if (!a) return ''
-  const flat = (bonus[a] ?? 0) + (g.kind === 'arma' ? x.attack! : x.defense!)
-  return [`1d${base[a]}`, flat ? `${flat}` : '', dice[a], b ? `1d${Math.max(1, Math.floor(base[b] / 2))}` : ''].filter(Boolean).join('+').replace(/\+-/g, '-')
+  if (g.kind !== 'arma') return join([`1d${base[a]}`, bonus[a], dice[a], half(x, base), x.defense, ...x.defense_dice!])
+  return join([`1d${base[a]}`, bonus[a], dice[a], half(x, base), x.attack, ...x.attack_dice!, ...gear.filter((y) => y.on && y.kind !== 'arma').map(seal).flatMap((y) => [y.attack, ...y.attack_dice!])])
 }
 /** La defensa con todo lo puesto a la vez, igual que la suma el combate. */
-export function defenseOf(gear: Gear[], base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>): string {
-  const on = gear.filter((g) => g.on && g.kind !== 'arma').map(seal), flat = (bonus[C] ?? 0) + on.reduce((n, g) => n + g.defense!, 0)
-  return [`1d${base[C]}`, flat ? `${flat}` : '', dice[C], ...on.map((g) => (g.stats![1] ? `1d${Math.max(1, Math.floor(base[g.stats![1]] / 2))}` : ''))].filter(Boolean).join('+').replace(/\+-/g, '-')
-}
+export const defenseOf = (gear: Gear[], base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>) =>
+  join([`1d${base[C]}`, bonus[C], dice[C], ...gear.filter((g) => g.on).map(seal).flatMap((g) => [g.kind === 'arma' ? '' : half(g, base), g.defense, ...g.defense_dice!])])
+/** Las piezas guardadas con una versión anterior se vuelven a calcular. */
+const plain = (x: unknown): string => JSON.stringify(x, (_, y) => (y && typeof y === 'object' && !Array.isArray(y) ? Object.fromEntries(Object.entries(y).sort(([a], [b]) => (a < b ? -1 : 1))) : y))
+export const stale = (gear: Gear[]) => gear.some((g) => plain(g) !== plain(seal(g)))
 /** Lo mínimo y lo máximo que puede salir en «1d5+3+1d5». */
 export function range(expression: string): [number, number] {
   let lo = 0, hi = 0

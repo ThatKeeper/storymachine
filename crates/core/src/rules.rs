@@ -86,7 +86,8 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     // Solo cuenta lo que lleva puesto.
     let worn: Vec<Value> = s["items_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).cloned().collect();
     let gear: Vec<Value> = s["gear_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).cloned().collect();
-    let (mut gear_b, mut dice) = (Map::new(), Map::new());
+    let (mut gear_b, mut dice, mut class_d) = (Map::new(), Map::new(), Map::new());
+    let always = passives(&owned, base);
     let max = n(p, "stat_maximo");
     let with_bonus = p["maximo_incluye_bonos"].as_bool().unwrap_or(false);
     let mut spent = 0;
@@ -106,8 +107,12 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         gene_b.insert(st.into(), json!(gb));
         item_b.insert(st.into(), json!(ib));
         gear_b.insert(st.into(), json!(eb));
-        // Dados que un mineral o una armadura suman a esta estadística: «1d5+1d5».
-        let d: Vec<&str> = gear.iter().flat_map(|i| i["dice"][st].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
+        // Dados que una pasiva, un mineral o una armadura suman a esta estadística: «1d5+1d5».
+        let mine: Vec<_> = always.iter().filter(|x| x.0 == st).collect();
+        class_d.insert(st.into(), mine.iter().map(|x| json!({"text": x.1, "from": x.2})).collect());
+        let mut d: Vec<&str> = mine.iter().map(|x| x.1.as_str()).collect();
+        let worn_d: Vec<&str> = gear.iter().flat_map(|i| i["dice"][st].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
+        d.extend(worn_d);
         dice.insert(st.into(), json!(d.join("+")));
         total.insert(st.into(), json!(t));
     }
@@ -160,21 +165,49 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
     let hp = n(&json!(total), "Constitución") * life + gear.iter().map(|i| n(i, "life")).sum::<i64>();
     if hp < 1 { warnings.push(format!("Constitución queda en {}: así no tiene vida.", n(&json!(total), "Constitución"))); }
-    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "gear_bonus": gear_b, "dice": dice, "bonus": bonus, "total": total, "points": points, "spent": spent,
+    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "gear_bonus": gear_b, "dice": dice, "class_dice": class_d, "bonus": bonus, "total": total, "points": points, "spent": spent,
         "hp": hp, "xp_level": xp_level, "main_levels": at,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
 }
-/// Lo que el equipo puesto aporta al combate: armas para elegir, dado de defensa y reducción de daño.
-pub fn arms(v: &Value) -> (Vec<Value>, String, i64) {
+/// Pasivas de clase que siempre se suman a las tiradas de una estadística: (estadística, dado o número, clase).
+/// Se leen del texto; las que dependen de la situación no se calculan.
+fn passives(owned: &[Value], base: &Value) -> Vec<(&'static str, String, String)> {
+    let re = |x: &str| regex::Regex::new(x).unwrap();
+    let all = re(r"(?i)(\d+d\d+) adicional en todas las tiradas relacionadas con ([^.\n]+)");
+    let any = re(r"(?i)toda acción que utilice (\p{L}+),? añade un (\d+d\d+)");
+    let each = re(r"(?i)por cada (\d+) puntos de (\p{L}+),[^.\n]*?\+(\d+) en tiradas de (\p{L}+)");
+    let mut out = vec![];
+    for t in owned.iter().filter(|t| t["action"].as_str().unwrap_or("").is_empty()) {
+        let (body, who) = (t["body"].as_str().unwrap_or(""), t["class_name"].as_str().unwrap_or("").to_string());
+        for c in all.captures_iter(body) { for st in c[2].split([',', ' ']).filter_map(crate::docs::stat) { out.push((st, c[1].to_string(), who.clone())); } }
+        for c in any.captures_iter(body) { if let Some(st) = crate::docs::stat(&c[1]) { out.push((st, c[2].to_string(), who.clone())); } }
+        for c in each.captures_iter(body) {
+            if let (Some(of), Some(st), Ok(k), Ok(m)) = (crate::docs::stat(&c[2]), crate::docs::stat(&c[4]), c[1].parse::<i64>(), c[3].parse::<i64>()) { let v = n(base, of) / k.max(1) * m; if v > 0 { out.push((st, v.to_string(), who.clone())); } }
+        }
+    }
+    out
+}
+/// Junta los dados iguales: «1d5+3+1d5» es «2d5+3».
+fn tidy(terms: impl IntoIterator<Item = String>) -> String {
+    let (mut dice, mut flat): (Vec<(i64, String)>, i64) = (vec![], 0);
+    for t in terms.into_iter().flat_map(|t| t.split('+').map(String::from).collect::<Vec<_>>()) {
+        if let Some((k, f)) = t.split_once('d') { let k = k.parse().unwrap_or(1); if let Some(d) = dice.iter_mut().find(|d| d.1 == f) { d.0 += k } else { dice.push((k, f.into())) } } else { flat += t.parse::<i64>().unwrap_or(0) }
+    }
+    dice.iter().map(|(k, f)| format!("{k}d{f}")).chain((flat != 0).then(|| flat.to_string())).collect::<Vec<_>>().join("+")
+}
+/// Lo que lo puesto aporta al combate: armas para elegir, extra de todo ataque, extra de defensa y reducción de daño.
+pub fn arms(v: &Value) -> (Vec<Value>, String, String, i64) {
     let on: Vec<&Value> = v["sheet"]["gear_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).collect();
-    let half = |i: &Value| i["stats"][1].as_str().map(|s| format!("1d{}", (n(&v["sheet"]["stats_json"], s) / 2).max(1)));
     let dances = v["owned"].as_array().into_iter().flatten().any(|t| t["name"].as_str().is_some_and(|x| x.to_lowercase() == "armamento danzante"));
-    let sum = |i: &Value, k: &str| half(i).into_iter().chain((n(i, k) != 0).then(|| n(i, k).to_string())).collect::<Vec<_>>().join("+");
-    let weapons = on.iter().filter(|i| i["kind"] == "arma").map(|i| json!({"name": i["name"], "stat": i["stats"][0], "extra": sum(i, "attack"),
+    let half = |i: &Value| i["stats"][1].as_str().map(|s| format!("1d{}", (n(&v["sheet"]["stats_json"], s) / 2).max(1)));
+    let own = |i: &Value, k: &str| -> Vec<String> { i[format!("{k}_dice")].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(String::from)).chain([n(i, k).to_string()]).collect() };
+    let weapon = |i: &Value| i["kind"] == "arma";
+    let weapons = on.iter().filter(|i| weapon(i)).map(|i| json!({"name": i["name"], "stat": i["stats"][0], "extra": tidy(half(i).into_iter().chain(own(i, "attack"))),
         "damage": if dances { i["dance"].as_str().or(i["damage"].as_str()) } else { i["damage"].as_str() }})).collect();
-    let mut def: Vec<String> = on.iter().filter(|i| i["kind"] != "arma").map(|i| sum(i, "defense")).filter(|x| !x.is_empty()).collect();
-    if let Some(d) = v["dice"]["Constitución"].as_str().filter(|d| !d.is_empty()) { def.push(d.into()); }
-    (weapons, def.join("+"), on.iter().map(|i| n(i, "reduce")).sum())
+    let attack = tidy(on.iter().filter(|i| !weapon(i)).flat_map(|i| own(i, "attack")));
+    let extra = v["dice"]["Constitución"].as_str().unwrap_or("").to_string();
+    let defense = tidy(on.iter().flat_map(|i| half(i).filter(|_| !weapon(i)).into_iter().chain(own(i, "defense"))).chain([extra]));
+    (weapons, attack, defense, on.iter().map(|i| n(i, "reduce")).sum())
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {
     let start = current(op.conn())?["personaje"]["stat_inicial"].clone();

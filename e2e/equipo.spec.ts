@@ -27,7 +27,7 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await expect(seen.locator('img')).toBeVisible()
   await d.getByRole('button', { name: 'Añadir pieza' }).click()
   const oca = page.locator('.post.worn', { hasText: 'Ocarina del Bosque' })
-  await expect(oca.locator('img')).toBeVisible(); await expect(oca.getByRole('button', { name: /^Tirar/ })).toHaveText('1d5+3+1d5')
+  await expect(oca.locator('img')).toBeVisible(); await expect(oca.getByRole('button', { name: /^Tirar/ })).toHaveText('2d5+3')
   await oca.getByRole('button', { name: /^Tirar/ }).click(); await expect(page.locator('.toast, [role=status]').filter({ hasText: 'de daño Normal' })).toBeVisible()
   await oca.getByRole('button', { name: /^Copiar/ }).click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
@@ -39,7 +39,7 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await d.getByRole('button', { name: 'Raro +2' }).click(); await d.getByLabel('Mejoras del yunque').fill('1')
   await d.getByLabel('Ranura 1').selectOption({ label: 'Hierro: +1 a constitución' }); await d.getByLabel('Ranura 2').selectOption('propio')
   await d.getByLabel('Efecto 2').fill('Aumenta la vida máxima en +10 puntos')
-  await expect(d.locator('.gear-roll')).toHaveText('1d5+4+1d2'); await expect(d.locator('.gear-out .gear-sum')).toHaveText('+4 Constitución, +10 de vida, −5 al daño recibido')
+  await expect(d.locator('.gear-roll')).toHaveText('1d5+1d2+4'); await expect(d.locator('.gear-out .gear-sum')).toHaveText('+4 Constitución, +10 de vida, −5 al daño recibido')
   await d.getByLabel('La lleva puesta').check(); await d.getByRole('button', { name: 'Guardar pieza' }).click()
   await expect(page.locator('.post.worn')).toHaveCount(2)
 
@@ -54,13 +54,21 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await expect(page.locator('.attrs li', { hasText: 'Carisma' }).locator('.die')).toHaveText('1d5+3+1d5'); await expect(page.locator('.hero-level')).toContainText('55 de vida')
   await expect(page.locator('.worn-list li')).toHaveCount(2)
   const final = (n: string) => page.locator('.final li').filter({ has: page.getByRole('heading', { name: n, exact: true }) })
-  await expect(final('Carisma')).toContainText('1d5+3+1d5De 5 a 13+3 Ocarina del Bosque, +1d5 Ocarina del Bosque'); await expect(final('Fuerza')).toContainText('1d5De 1 a 5Solo la base')
-  await expect(final('Atacar con Ocarina del Bosque')).toContainText('Daño Normal'); await expect(final('Defender')).toContainText('1d5+4+1d2De 6 a 11Coraza de Humbra. Además resta 5 al daño recibido')
+  await expect(final('Carisma')).toContainText('2d5+3De 5 a 13+3 Ocarina del Bosque, +1d5 Ocarina del Bosque'); await expect(final('Fuerza')).toContainText('1d5De 1 a 5Solo la base')
+  await expect(final('Atacar con Ocarina del Bosque')).toContainText('Daño Normal'); await expect(final('Defender')).toContainText('1d5+1d2+4De 6 a 11Coraza de Humbra. Además resta 5 al daño recibido')
 
   await page.goto('/#/combate'); await page.getByLabel('Nombre del encuentro').fill('Claro'); await page.getByRole('button', { name: 'Preparar encuentro' }).click()
   for (const side of ['A', 'B']) { await page.getByRole('button', { name: 'Añadir combatiente' }).click(); await d.getByLabel('Personaje').selectOption({ label: 'Lira' }); await d.getByLabel('Bando').first().selectOption(side); await d.getByRole('button', { name: 'Añadir', exact: true }).click() }
   await page.getByRole('button', { name: /^Tirar iniciativa/ }).click()
   await page.getByLabel('Arma', { exact: true }).selectOption('Ocarina del Bosque'); await expect(page.getByLabel('Atacar con')).toHaveValue('Carisma')
   await page.getByRole('button', { name: 'Atacar', exact: true }).click(); await expect(page.locator('.log')).toContainText('con Carisma (Normal)')
+
+  // «+1d5» en un arma se tira, y las pasivas que siempre cuentan entran en el dado final.
+  await page.goto(url); await page.getByRole('button', { name: 'Elegir clase inicial' }).click(); await d.getByLabel('Filtrar clases').fill('Guerrero: '); await d.getByLabel('Filtrar clases').fill('Guerrero'); await d.getByRole('button', { name: /^Guerrero: Poder Marcial/ }).click()
+  await expect(final('Fuerza')).toContainText('2d5De 2 a 10+1d5 Guerrero')
+  await page.goto(`${url}/obtenido`); await page.getByRole('button', { name: 'Crear arma', exact: true }).click()
+  await d.getByLabel('Nombre').fill('Hacha'); await d.getByLabel('Tipo', { exact: true }).selectOption('fuerza'); await d.getByLabel('Ranura 1').selectOption('propio'); await d.getByLabel('Efecto 1').fill('+1d5 al arma')
+  await expect(d.locator('.gear-roll')).toHaveText('3d5+1'); await expect(d.locator('.gear-out .gear-sum')).toHaveText('+1 Fuerza, +1d5 al atacar')
+  await d.getByRole('button', { name: 'Guardar pieza' }).click()
   expect(errors).toEqual([])
 })

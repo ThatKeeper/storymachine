@@ -235,8 +235,8 @@ impl App {
                         let v = rules::sheet(&c, s(a, "sheet_id")?)?;
                         let e = store::must(&c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
                         let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
-                        let (weapons, def_extra, reduce) = rules::arms(&v);
-                        st.add(combat::Fighter { weapons, def_extra, reduce, dice: serde_json::from_value(v["dice"].clone())?, name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
+                        let (weapons, atk_extra, def_extra, reduce) = rules::arms(&v);
+                        st.add(combat::Fighter { weapons, atk_extra, def_extra, reduce, dice: serde_json::from_value(v["dice"].clone())?, name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
                             stats: serde_json::from_value(v["sheet"]["stats_json"].clone())?, bonus: serde_json::from_value(v["bonus"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
                             absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() })?;
                     }
@@ -328,7 +328,16 @@ fn save_roll(c: &mut Connection, label: &str, expr: &str, seed: u64, res: Value)
 }
 fn roll(c: &mut Connection, a: &Value) -> Res<Value> {
     let (st, bonus) = sheet_stats(c, a)?;
-    let e = s(a, "expression")?;
+    let mut e = s(a, "expression")?.to_string();
+    // «1dFuerza» de un personaje lleva también los dados de sus pasivas y de lo que lleva puesto.
+    if let Some(id) = a["sheet_id"].as_str().filter(|x| !x.is_empty()) {
+        let v = rules::sheet(c, id)?;
+        for t in e.clone().split(['+', '-']) {
+            let Some(st) = t.trim().split_once(['d', 'D']).filter(|(k, _)| k.trim().chars().all(|c| c.is_ascii_digit())).and_then(|(_, f)| docs::stat(f)) else { continue };
+            if let Some(d) = v["dice"][st].as_str().filter(|d| !d.is_empty()) { e = format!("{e}+{d}"); }
+        }
+    }
+    let e = e.as_str();
     let mut rng = a["seed"].as_str().and_then(|x| x.parse().ok()).map(dice::Rng).unwrap_or_else(dice::Rng::from_entropy);
     let seed = rng.0;
     let r = dice::roll(e, &|x| Some((st[x].as_i64()?, bonus[x].as_i64().unwrap_or(0))), &mut rng)?;

@@ -30,6 +30,7 @@
 - **D-23** (autor) Cualquier entrada admite fotos.
 - **D-24** (autor) Las fotos de lo que sale de los documentos se guardan en un almacén de Vercel y las ve todo el que entra. Cambiarlas exige una clave (`CLAVE_FOTOS`), porque la web es pública. Las de personajes y fichas propias se quedan en el navegador de cada uno.
 - **D-25** (autor) El equipo se añade pegando la ficha de Discord o con un asistente. Lo que siempre se aplica («+1d5 a carisma», «+10 de vida») se suma solo; lo que depende de la situación se muestra y se aplica a mano. Los límites de armas, escudos y ranuras avisan, no bloquean.
+- **D-26** (autor) Los dados iguales se juntan (1d5+3+1d5 se escribe y se tira como 2d5+3) y las pasivas de clase que siempre se aplican entran en el dado: Guerrero, Vanguardia y Dominio Arcano (Arconte T4). Se leen del texto de la clase. Las que dependen de la situación se listan, no se suman.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -41,6 +42,9 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Los daños Psíquico y Sagrado ignoran los bonos fijos de Constitución, como dicen los documentos. Contundente y Perforante reducen solo el dado de Constitución.
 - Los Puntos de Rasgo sobrantes se avisan pero no se bloquean: el documento prohíbe superar 0 y a la vez permite gastarlos más adelante por narración.
 - Un dado de equipo («+1d5 a carisma») se suma a cualquier tirada de esa estadística en la hoja y al atacar o defender con ella, no a los desafíos.
+- «+1d5» sin estadística, en un arma suma al atacar con ella; en una armadura o un escudo, al defender.
+- El dado de una pasiva acompaña a la estadística principal de la tirada, no a la segunda de un arma a dos manos.
+- Dominio Arcano (Arconte T4) cuenta los puntos base de Arcano.
 - La mitad de la segunda estadística se calcula sobre su base y se redondea hacia abajo, con mínimo 1.
 - Las mejoras del yunque suman a la misma estadística que la calidad. Al llegar a +5 se abre una ranura de mineral más.
 - La reducción de 5 de las armaduras pesadas se resta al final, después de defensa y crítico. Un instrumento cambia su daño solo si el personaje tiene Armamento Danzante.
