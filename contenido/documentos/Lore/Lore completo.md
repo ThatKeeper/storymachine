@@ -160,7 +160,7 @@ tags: arkenadia
 
 ◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇
 # Seryfion, La Oda del Viento.
-||Creado por: <@611724621884030976> ||
+
 ◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇
 
 ✷ **¿De qué es Biday? →**
@@ -257,7 +257,7 @@ tags: arkenadia
 > *`En la era contemporánea, el continente es reconocido formalmente como los dominios soberanos de los Humanos, los Elfos y los Fionneris. No obstante, bajo la sombra de las copas doradas del gran árbol, numerosas razas y facciones marginadas combaten día a día en las fronteras, derramando acero y diplomacia en una lucha incansable por reclamar su derecho legítimo a ser partícipes directos del triunvirato que gobierna el destino de la tierra prometida.`*
 
 # __**``Thangument: El Gobernador de la Arena``**__
-|| Escrito por: <@765325257644703747> ||
+
 > `Hace generaciones, Mirudrel el Forjado abandonó definitivamente las áridas tierras de Názhur. A su paso, dejó sepultados bajo las dunas los diversos artefactos bélicos que había utilizado durante la Gran Guerra. Con el correr de los siglos, estos vestigios se convirtieron en el objetivo de arqueólogos y devotos de los Biday, quienes ansiaban desenterrarlos para preservar la historia; pero también de oportunistas y ambiciosos atraídos por las leyendas de su inconmensurable capacidad destructiva. Si bien la mayoría de estas reliquias yacían inservibles o resultaban incomprensibles para sus descubridores, existía una pieza que no solo conservaba intacto su poder, sino que estaba a punto de caer en las manos equivocadas.`
 
 > `Durante una campaña de excavación en el corazón del desierto, un grupo de arqueólogos fue emboscado por una banda de saqueadores que despojó a la expedición de todos sus hallazgos. Entre el botín, se encontraba un extraño dispositivo al que los criminales no prestaron mayor atención. Tras el ataque, el mecenas de la expedición ofreció una cuantiosa recompensa por las cabezas de los asaltantes y la restitución de los objetos. Humbra, una de las prominentes ciudades de Názhur, respondió al llamado enviando una milicia comandada por un general y su joven capitán. Tras localizar el campamento de los bandidos, se desató una feroz batalla debido a la férrea organización de los delincuentes; sin embargo, en cuestión de horas, las fuerzas oficiales lograron someterlos y ejecutarlos en el acto.`
@@ -309,7 +309,7 @@ tags: arkenadia
 
 ◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇
 𝐋𝐢𝐭𝐡𝐭𝐢𝐥, 𝐞𝐥 𝐅𝐫𝐢𝐨 𝐝𝐞 𝐥𝐚 𝐄𝐭𝐞𝐫𝐧𝐢𝐝𝐚𝐝
-|| Creado por: <@817553139698892810> ||
+
 ◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇◇
 ✷ ``¿De qué es Biday?→``
 > *`Biday de la Eternidad, la templanza y la memoria..`*

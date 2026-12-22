@@ -414,7 +414,7 @@ tags: arkenadia
 
 ╔═══════════════╗
 # __**``SISTEMA DE MINERÍA``**__
-### || Creado por: <@408110102604677121> ||
+
 ╚═══════════════╝
 > ❖ Para comenzar a minar, necesitas ir a una cueva y realizar un rol de **500 caracteres** de tu exploración de la zona, además de la recolección de los materiales. Una vez terminado, deberás tirar un dado recolección de la siguiente forma: 1d(stat de cons)+10 **(si tienes 15 puntos en la stat cons = 1d15+10, modificadores como items o raza no se agregan)**, siendo el resultado del dado los puntos ganados. Los minerales qué obtendrás, dependerán de cuantos puntos de recolección tengas **(Si salió 30, puedes llevarte 2 de hierro)**. Una vez terminado tendrás que esperar **3 días** para volver a minar. **Los puntos no pueden guardarse para minerías futuras.**
 ╔══════════════════╗

@@ -459,7 +459,7 @@ tags: arkenadia
 > *``Aquellos seres controlados por un Nigromante, suelen ser llamados "Cascarones", pues son seres carentes de alma y/o conciencia, y únicamente son capaces de cumplir las ordenes de su maestro. Esto es una ventaja y una desventaja, pues al no poseer conciencia o la capacidad de pensar, son completamente dependientes a las ordenes de su señor. En ocasiones las mismas pueden ser generales: vigilar una zona, asegurar a un prisionero y demás. Sin embargo, difícilmente cumplirán con la misma sin cometer errores, por lo que es esencial el plantear bien tus palabras antes de pedirles el más mínimo favor. Desafortunadamente, esto les prohíbe el hacer cualquier tipo de trabajo que requiera pensar por su cuenta (ej: Minería, Talar, Tabernero, etc...).``* 
 
 > **``Los Nigromantes son odiados por las Parcas, por lo que su vida no podrá ser canjeada por una Moneda del Muerto.``**
-### **Creado por:** <@655996929456472084> 
+
 **(Basado en el sistema de Invocación)**
 ╚══════════════════════════╝
 
@@ -542,7 +542,7 @@ tags: arkenadia
 > *``La invocación es una de las disciplinas más antiguas y peligrosas derivadas del uso de la anomalía. A diferencia de los hechizos convencionales, este arte no moldea la energía para crear un efecto momentáneo, sino que establece un lazo permanente entre dos existencias: el invocador y la bestia. ``
 
 > *``A través de rituales de marcaje y del uso de catalizadores minerales (siendo el lapislázuli el más estable y hasta ahora el único funcional para tal fin) los invocadores son capaces de someter, vincular y llamar a criaturas anómalas para que luchen a su lado. Sin embargo, cada vínculo deja una huella imborrable tanto en el alma del mago como en la esencia de la bestia. Más esto no significa que sean recipientes de fragmentos del alma del invocador o semejantes, pues si bien el numero de criaturas marcadas varia según el poder del invocador, una vez este muere la marca desaparece de las bestias sin posibilidad de que estas guarden resquicios de su alma``*
-### **Creado por:** <@744242241828028487> y <@655996929456472084> 
+
 ╚══════════════════════════╝
 
 ╔══════════════════╗
