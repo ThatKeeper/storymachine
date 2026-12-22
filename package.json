@@ -8,7 +8,7 @@
     "nucleo": "scripts/nucleo-web.sh",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
-    "test": "cargo test --workspace",
+    "test": "cargo test --workspace && node --test servidor/*.test.js",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -16,6 +16,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/zilla-slab": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
+    "@vercel/blob": "^3.0.1",
     "fflate": "^0.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

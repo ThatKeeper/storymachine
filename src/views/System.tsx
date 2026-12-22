@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { act, type Row, useData } from '../api'
 import { Confirm, DayPick, Load, Num, opts, Page, Pick, Text, useEntities } from '../ui'
+import { PhotoSettings } from '../fotos'
 import { openWorld, WEB } from '../web'
 import { Ask } from './Story'
 
@@ -44,6 +45,7 @@ export function Settings() {
     <section><div className="row between"><h2>Copias de seguridad</h2><button className="primary" onClick={() => void act('backup.create', {}, 'Copia creada.')}>Hacer una copia ahora</button></div><p className="muted">Cada día se guarda una automáticamente. Se conservan las 14 últimas y todas las manuales.</p>
       {backups.map((b) => <div className="line" key={b.name}><span>{new Date(b.name.slice(0, 10) + 'T' + b.name.slice(11, 19).replace(/-/g, ':') + 'Z').toLocaleString('es')} <small>{b.name.includes('_auto') ? 'Automática' : b.name.includes('antes-de') ? 'Antes de restaurar' : 'Manual'}, {size(b.bytes)}</small></span><Confirm ask="Sustituir el mundo actual por esta copia" onYes={() => void act('backup.restore', { name: b.name }, 'Mundo restaurado. Se guardó una copia del estado anterior.')}>Restaurar</Confirm></div>)}</section>
     {WEB && <section><h2>Archivo del mundo</h2><p>Tu mundo se guarda en este navegador, no en internet. Descárgalo de vez en cuando: si borras los datos del navegador o cambias de equipo, lo necesitarás.</p><div className="row"><button className="primary" onClick={() => void act('world.download', {}, 'Mundo descargado.')}>Descargar mundo</button><label className="button">Elegir archivo para abrir<input className="hidden" type="file" accept=".arkenadia" onChange={(e) => { setFile(e.target.files?.[0]); e.target.value = '' }} /></label>{file && <Confirm ask={`Sustituir el mundo actual por ${file.name}`} onYes={async () => { const f = file; setFile(undefined); await openWorld(f) }}>Abrir {file.name}</Confirm>}</div></section>}
+    {WEB && <PhotoSettings />}
     <section><h2>Exportar</h2><p>{WEB ? 'Descarga un zip' : 'Crea una carpeta'} con todas las fichas, historias y documentos en Markdown, para abrir con Obsidian.</p><button onClick={async () => { const p = await act<string>('export', {}, 'Exportación terminada.'); if (p) setOut(p) }}>Exportar a Markdown</button>{!WEB && out && <p className="note">Guardado en {out}</p>}</section>
     <section><h2>Historial de cambios</h2>{!history.length ? <p className="muted">Todavía no hay cambios.</p> : history.map((h) => <div className={`line ${h.undone ? 'undone' : ''}`} key={h.op_id}><span>{h.label} <small>{new Date(h.created_at).toLocaleString('es')}</small></span>{h.undone ? <small>Deshecho</small> : <button className="quiet" onClick={() => void act('undo', { op_id: h.op_id }, 'Cambio deshecho.')}>Deshacer</button>}</div>)}</section>
     {diag && <section><h2>Diagnóstico</h2><p className="muted">Versión {diag.version}, base de datos {diag.schema}, integridad {diag.integrity === 'ok' ? 'correcta' : diag.integrity}. Tus datos están en {WEB ? 'este navegador' : diag.folder}.</p></section>}

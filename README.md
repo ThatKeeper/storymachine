@@ -20,7 +20,12 @@ Después, cada cambio en `main` se publica solo.
 
 ## Fotos
 
-Razas, criaturas, rasgos, clases, trabajos, objetos, fichas y documentos admiten varias fotos; la primera es la portada. Se reducen al subirlas y se guardan en tu mundo, en este navegador.
+Todas las entradas admiten varias fotos; la primera es la portada y sale en su tarjeta. Se reducen al subirlas.
+
+- **Compartidas:** razas, criaturas, rasgos, clases, trabajos, objetos, documentos y personajes del lore. Las ve todo el que entra; para cambiarlas hace falta la clave. Se guardan en Vercel Blob (`api/fotos.js`, lógica en `servidor/fotos.js`) y necesitan las variables `BLOB_READ_WRITE_TOKEN` y `CLAVE_FOTOS`.
+- **Propias:** las de tus personajes y fichas se quedan en tu mundo, en este navegador.
+
+En desarrollo se usa un almacén en memoria con la clave `clave-de-prueba`.
 
 ## Tus datos
 

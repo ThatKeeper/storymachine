@@ -19,5 +19,6 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
+      - run: node --test servidor/*.test.js
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test

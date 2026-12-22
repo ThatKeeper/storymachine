@@ -27,7 +27,8 @@
 - **D-20** (autor) Los personajes que salen de los documentos son de lore: solo muestran lo que allí se cuenta. Pueden pasarse a los propios, y lo que ya tuvieran no se borra.
 - **D-21** Lo obtenido (objetos, escaramuzas, magias, réquiems) vive con la hoja. El catálogo se lee de los documentos. Los huecos y cargas usan la estadística con sus bonos.
 - **D-22** (autor) Excepción a D-08, estas dos sí bloquean: las clases principales solo se toman en los niveles 0, 5, 10, 15 y 20, una por nivel, y una subclase exige tener su clase principal. La principal de una subclase es la de su primera estadística. Lo guardado antes se conserva con aviso.
-- **D-23** (autor) Cualquier entrada admite fotos. Pertenecen al mundo de cada navegador, viajan en su copia y no se publican para los demás visitantes.
+- **D-23** (autor) Cualquier entrada admite fotos.
+- **D-24** (autor) Las fotos de lo que sale de los documentos se guardan en un almacén de Vercel y las ve todo el que entra. Cambiarlas exige una clave (`CLAVE_FOTOS`), porque la web es pública. Las de personajes y fichas propias se quedan en el navegador de cada uno.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.

@@ -3,8 +3,9 @@ import { act, remove, type Row, save, toast, useData, useDraft } from '../api'
 import { type Held, jobRow, jobText } from '../catalogo'
 import { fold, ORDER, type Race } from '../codice'
 import { die, discordSheet, type Gene, geneNotes, pickDefaults, portrait, pr, raceBonus, sign, slots, toGene } from '../ficha'
+import { lorePhoto } from '../compartidas'
 import { Block, Thread } from '../foro'
-import { Photos, useCovers } from '../fotos'
+import { CardPhoto, Cover, Photos, useCovers } from '../fotos'
 import { morph, useTween } from '../motion'
 import { Confirm, Dialog, Empty, go, Load, Meter, Num, Page, Pick, Saved, STATS, Status, Text } from '../ui'
 import { Board } from './Board'
@@ -42,7 +43,7 @@ export function Characters({ id, sub }: { id?: string; sub?: string }) {
       : <ul className="cast">{rows.map((c, i) => <li key={c.id} style={{ '--i': Math.min(i, 12) } as React.CSSProperties}><a href={`#/personajes/${c.id}`}><span className="frame" style={{ viewTransitionName: `r-${c.id}` }}><Face image={c.image} stats={c.total} name={c.name} /></span><strong>{c.name}</strong><span>{[c.race, c.classes?.join(' y ')].filter(Boolean).join(', ') || c.occupation || 'Sin ficha de rol'}</span>{c.sheet_id && <small>Nivel {c.level}, {c.hp} de vida</small>}</a></li>)}
         <li className="new"><a href="#/personajes/nuevo"><span className="frame"><span aria-hidden="true">+</span></span><strong>Crear personaje</strong></a></li></ul>}
     {mine.length > 0 && !rows.length && <p className="muted">Ningún personaje coincide con «{q}».</p>}
-    {lore.length > 0 && <section className="lore-cast"><h2>Personajes del lore</h2><p className="muted">Salen de tus documentos. Solo tienen lo que allí se cuenta de ellos.</p><ul className="forum">{lore.map((c) => <li key={c.id}><a className={`post edge ${c.status}`} href={`#/personajes/${c.id}`}>{covers[`mundo/${c.id}`] && <img className="post-img" src={covers[`mundo/${c.id}`]} alt="" loading="lazy" />}<strong className="post-title">{c.name}</strong><span className="cut">{c.summary}</span></a></li>)}</ul></section>}
+    {lore.length > 0 && <section className="lore-cast"><h2>Personajes del lore</h2><p className="muted">Salen de tus documentos. Solo tienen lo que allí se cuenta de ellos.</p><ul className="forum">{lore.map((c) => <li key={c.id}><a className={`post edge ${c.status}`} href={`#/personajes/${c.id}`}><Cover src={covers(lorePhoto(c).photo, lorePhoto(c).was)} /><strong className="post-title">{c.name}</strong><span className="cut">{c.summary}</span></a>{!covers(lorePhoto(c).photo, lorePhoto(c).was) && <CardPhoto of={lorePhoto(c).photo} name={c.name} />}</li>)}</ul></section>}
   </Page>
 }
 
@@ -110,7 +111,7 @@ function PortraitField({ image, onChange, stats, name = '' }: { image?: string; 
 export function RacePicker({ races, slug, picks, onChange }: { races: Race[]; slug: string; picks: string[]; onChange: (slug: string, picks: string[]) => void }) {
   const r = races.find((x) => x.slug === slug), s = slots(r), covers = useCovers()
   return <div className="choose"><div className="choose-list" role="group" aria-label="Razas">{ORDER.map((g) => <div key={g}><h3>{g}</h3>{races.filter((x) => x.group === g).map((x) => <button key={x.slug} aria-pressed={x.slug === slug} onClick={() => onChange(x.slug, pickDefaults(slots(x)))}><strong>{x.name}</strong><small>{x.stats.map((t) => t.replace(/\.$/, '')).join(', ').replaceAll('???, ???', 'Desconocidas')}</small></button>)}</div>)}</div>
-    <div className="choose-one">{!r ? <Empty title="Elige una raza">Verás aquí sus bonos y habilidades.</Empty> : <div key={r.slug} className="plate reveal">{covers[`razas/${r.slug}`] && <img className="post-img" src={covers[`razas/${r.slug}`]} alt="" />}<h3 className="plate-name">{r.name}</h3><p className="read">{r.epithet}</p>
+    <div className="choose-one">{!r ? <Empty title="Elige una raza">Verás aquí sus bonos y habilidades.</Empty> : <div key={r.slug} className="plate reveal"><Cover src={covers(`razas/${r.slug}`)} /><h3 className="plate-name">{r.name}</h3><p className="read">{r.epithet}</p>
       {s.length > 0 && <><h2>Bonos</h2><ul className="picks">{s.map((x, i) => <li key={i}><b>{sign(x.amount)}</b>{x.options.length === 1 ? x.options[0] : <select aria-label={x.text} value={picks[i] ?? ''} onChange={(e) => onChange(slug, s.map((_, j) => j === i ? e.target.value : picks[j] ?? ''))}><option value="">Elige estadística</option>{x.options.filter((o) => !x.exclude || o !== picks[0]).map((o) => <option key={o}>{o}</option>)}</select>}</li>)}</ul></>}
       {r.notes.map((n) => <p key={n} className="note">{n}</p>)}
       <h2>Habilidades</h2><Skills rows={r.skills} /><p><a href={`#/razas/${r.slug}`}>Leer todo sobre {r.name}</a></p></div>}</div></div>
@@ -161,7 +162,7 @@ function Character({ id, tab = 'hoja' }: { id: string; tab?: string }) {
 }
 /** Un personaje de los documentos: solo se lee lo que cuentan de él. */
 function Lore({ e, kept }: { e: Row; kept: boolean }) {
-  return <Thread photo={`mundo/${e.id}`} back={['personajes', 'Personajes']} title={e.name} lead={e.aliases_json.join(', ')} tags={['Personaje del lore']}>
+  return <Thread {...lorePhoto(e)} back={['personajes', 'Personajes']} title={e.name} lead={e.aliases_json.join(', ')} tags={['Personaje del lore']}>
     <Block title="Lo que se sabe"><p className="pre">{e.summary.replace(/_([^_]+)_/g, '«$1»') || 'Los documentos solo lo nombran.'}</p><p><Source id={e.section_id} /></p></Block>
     <div className="row lore-acts"><Status s={e.status} /><Confirm ask="Sí, darle hoja, trama y perfil" onYes={() => void save('entities', { id: e.id, lore: 0 }, `Jugar con ${e.name}`, `${e.name} ya es uno de tus personajes.`)}>Pasarlo a mis personajes</Confirm></div>
     {kept && <p className="muted">Lo que le añadiste antes sigue guardado y volverá a verse si lo pasas a tus personajes.</p>}</Thread>

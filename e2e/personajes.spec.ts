@@ -128,19 +128,38 @@ test('los del lore se leen aparte y a los tuyos se les añade lo que consiguen',
   await page.getByRole('tab', { name: 'Hoja' }).click(); await expect(page.getByLabel('Tirar 1d5+2 de Destreza')).toBeVisible(); await expect(page.locator('.attrs')).toContainText('+2 objetos')
 })
 
-test('cualquier entrada admite fotos, con portada y borrado', async ({ page }) => {
-  await page.goto('/#/razas/arachneas'); const input = page.getByLabel('Añadir fotos de Arachneas')
-  await expect(page.getByText('Elige una o varias')).toBeVisible()
-  const shot = async (n: string) => ({ name: n, mimeType: 'image/png', buffer: await page.screenshot() })
-  await input.setInputFiles([await shot('una.png'), await shot('dos.png')]); await expect(page.locator('.photos img')).toHaveCount(2)
-  await expect(page.locator('.cover img')).toHaveAttribute('src', /^data:image\/webp/)
+const shot = async (page: Page, n: string) => ({ name: n, mimeType: 'image/png', buffer: await page.screenshot() })
+const key = async (page: Page) => { await page.getByLabel('Clave', { exact: true }).fill('clave-de-prueba'); await page.getByRole('button', { name: 'Usar clave' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0) }
+
+test('las fotos de las entradas las ve todo el que entra y solo la clave las cambia', async ({ page, browser }) => {
+  await page.goto('/#/razas/arachneas'); await page.getByRole('button', { name: 'Añadir fotos' }).click()
+  await page.getByLabel('Clave', { exact: true }).fill('mala'); await page.getByRole('button', { name: 'Usar clave' }).click(); await expect(page.getByRole('alert')).toContainText('no es correcta'); await key(page)
+  const input = page.getByLabel('Añadir fotos de Arachneas')
+  await input.setInputFiles([await shot(page, 'una.png'), await shot(page, 'dos.png')]); await expect(page.locator('.photos img')).toHaveCount(2)
+  await expect(page.locator('.cover img')).toHaveAttribute('src', /^\/fotos\/.*\.webp$/); expect(await page.locator('.cover img').evaluate((i: HTMLImageElement) => i.decode().then(() => i.naturalWidth))).toBe(1400)
   await input.setInputFiles({ name: 'no.png', mimeType: 'image/png', buffer: Buffer.from('nada') }); await expect(page.locator('.toast:not(.ghost)')).toContainText('No se pudo leer no.png')
-  await page.getByLabel('Ampliar la foto 2').click(); await page.getByRole('button', { name: 'Usar de portada' }).click(); await expect(page.getByRole('dialog')).toContainText('foto 1 de 2')
-  await page.getByRole('button', { name: 'Borrar foto' }).click(); await page.getByRole('button', { name: 'Sí, borrar la foto' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click()
-  await expect(page.locator('.photos img')).toHaveCount(1)
-  await page.goto('/#/razas'); await expect(page.locator('.post', { hasText: 'Arachneas' }).locator('img')).toBeVisible(); await expect(page.locator('.post-img')).toHaveCount(1)
-  await page.goto('/#/bestiario/grifo'); await page.getByLabel('Añadir fotos de Grifo').setInputFiles(await shot('g.png')); await expect(page.locator('.cover img')).toBeVisible()
-  await page.goto('/#/genetica'); await page.getByRole('button', { name: 'Añadir fotos de Mala Vista' }).click(); await page.getByRole('dialog').locator('input[type=file]').setInputFiles(await shot('m.png'))
-  await expect(page.getByRole('dialog').locator('.cover img')).toBeVisible(); await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click(); await expect(page.locator('.post-img')).toHaveCount(1)
-  await page.reload(); await expect(page.locator('.post-img')).toHaveCount(1)
+  const second = await page.locator('.shots img').getAttribute('src')
+  await page.getByLabel('Ampliar la foto 2').click(); await page.getByRole('button', { name: 'Usar de portada' }).click(); await expect(page.getByRole('dialog')).toContainText('foto 1 de 2'); await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click()
+  // Desde la propia tarjeta del foro, sin abrir la entrada.
+  await page.goto('/#/bestiario'); await page.getByLabel('Poner foto a Grifo').setInputFiles(await shot(page, 'g.png')); await expect(page.locator('.post', { hasText: 'Grifo' }).locator('.post-img')).toBeVisible()
+  await page.goto('/#/clases'); await page.getByLabel('Poner foto a Hechicero').setInputFiles(await shot(page, 'h.png')); await expect(page.locator('.post-img')).toHaveCount(1)
+  await page.goto('/#/genetica'); await page.getByRole('button', { name: 'Añadir fotos de Mala Vista' }).click(); await page.getByRole('dialog').locator('input[type=file]').setInputFiles(await shot(page, 'm.png')); await expect(page.getByRole('dialog').locator('.cover img')).toBeVisible()
+  // Otra persona, en otro navegador.
+  const other = await (await browser.newContext({ baseURL: 'http://127.0.0.1:4173', viewport: { width: 1440, height: 900 } })).newPage()
+  await other.goto('/#/razas'); const img = other.locator('.post', { hasText: 'Arachneas' }).locator('.post-img'); await expect(img).toBeVisible(); expect(await img.getAttribute('src')).toBe(second)
+  await expect(other.locator('.card-photo')).toHaveCount(0)
+  for (const [r, n] of [['bestiario', 'Grifo'], ['clases', 'Hechicero'], ['genetica', 'Mala Vista']]) { await other.goto(`/#/${r}`); await expect(other.locator('.post', { hasText: n }).locator('.post-img').first()).toBeVisible() }
+  await other.goto('/#/razas/arachneas'); await other.locator('.cover').click(); await expect(other.getByRole('button', { name: 'Siguiente' })).toBeVisible(); await expect(other.getByRole('button', { name: 'Borrar foto' })).toHaveCount(0); await other.context().close()
+  await page.goto('/#/razas/arachneas'); await page.locator('.cover').click(); await page.getByRole('button', { name: 'Borrar foto' }).click(); await page.getByRole('button', { name: 'Sí, borrarla para todos' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click(); await expect(page.locator('.photos img')).toHaveCount(1)
+})
+
+test('las fotos guardadas antes en el navegador se publican, y las propias se quedan', async ({ page }) => {
+  await page.goto('/#/bandeja'); await page.getByLabel('Seleccionar todo').check(); await page.getByRole('button', { name: 'Aceptar como canon' }).click()
+  await page.goto('/#/personajes'); const lore = page.locator('.lore-cast .post').first(), name = await lore.locator('strong').innerText(); await lore.click(); await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+  // Se pasa a propio, se le pone una foto local y se devuelve al lore: como quedó quien subió fotos antes de compartirlas.
+  await page.getByRole('button', { name: 'Pasarlo a mis personajes' }).click(); await page.getByRole('button', { name: 'Sí, darle hoja, trama y perfil' }).click(); await page.getByRole('tab', { name: 'Perfil' }).click()
+  await page.getByLabel(`Añadir fotos de ${name}`).setInputFiles(await shot(page, 'p.png')); await expect(page.locator('.cover img')).toHaveAttribute('src', /^data:image/); await expect(page.locator('.only-mine')).toHaveCount(0)
+  await page.goto('/#/ajustes'); await page.getByRole('button', { name: 'Poner la clave' }).click(); await key(page); await expect(page.getByRole('button', { name: /guardad.s? aquí/ })).toHaveCount(0)
+  await page.locator('.line', { hasText: 'Jugar con' }).getByRole('button', { name: 'Deshacer' }).click(); await page.getByRole('button', { name: 'Publicar una foto guardada aquí' }).click()
+  await expect(page.locator('.toast:not(.ghost)')).toContainText('Foto publicada para todos'); await page.goto('/#/personajes'); await expect(page.locator('.lore-cast .post-img')).toHaveAttribute('src', /^\/fotos\//)
 })

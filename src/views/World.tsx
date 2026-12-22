@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { heldJobs, jobRow } from '../catalogo'
 import { fold } from '../codice'
+import { lorePhoto } from '../compartidas'
 import { Photos } from '../fotos'
 import { Forum, type Post } from '../foro'
 import { remove, type Row, save, useData, useDraft } from '../api'
@@ -21,7 +22,7 @@ export function World({ id, sub }: { id?: string; sub?: string }) {
   return <Page title="Fichas del mundo" intro="Personajes, deidades, lugares y todo lo que existe en Arkenadia." actions={<><a className="button" href="#/mundo//hechos">Hechos y secretos</a><button className="primary" onClick={() => setAdd({ kind: 'personaje', name: '', summary: '' })}>Crear ficha</button></>}>
     {!data.length ? <Empty title="El mundo está vacío">Revisa las propuestas de tu lore en la <a href="#/bandeja">bandeja</a> o crea la primera ficha.</Empty>
       : <Forum filters={[{ name: 'Tipo de ficha', all: `Todo ${data.length}`, values: Object.entries(KINDS).filter(([k]) => data.some((e) => e.kind === k)).map(([, t]) => t) }]} none="Ninguna ficha coincide"
-        posts={data.map((e): Post => ({ key: e.id, href: `#/${e.kind === 'personaje' ? 'personajes' : 'mundo'}/${e.id}`, photo: `mundo/${e.id}`, title: e.name, lead: e.aliases_json.join(', '), text: e.summary, tags: [KINDS[e.kind], ...(e.lore ? ['Del lore'] : [])], edge: e.status, foot: <Status s={e.status} /> }))} />}
+        posts={data.map((e): Post => ({ key: e.id, href: `#/${e.kind === 'personaje' ? 'personajes' : 'mundo'}/${e.id}`, ...lorePhoto(e), title: e.name, lead: e.aliases_json.join(', '), text: e.summary, tags: [KINDS[e.kind], ...(e.lore ? ['Del lore'] : [])], edge: e.status, foot: <Status s={e.status} /> }))} />}
     {add && <Dialog title="Ficha nueva" onClose={() => setAdd(undefined)}><Pick label="Tipo" value={add.kind} options={Object.entries(KINDS)} onChange={(v) => setAdd({ ...add, kind: v })} /><Text label="Nombre" value={add.name} onChange={(v) => setAdd({ ...add, name: v })} /><Text label="Resumen" rows={3} value={add.summary} onChange={(v) => setAdd({ ...add, summary: v })} />
       <button className="primary" onClick={async () => { const r = await save('entities', add, `Crear ${add.name}`); if (r) { setAdd(undefined); go(`${r.kind === 'personaje' ? 'personajes' : 'mundo'}/${r.id}`) } }}>Crear ficha</button></Dialog>}
   </Page>
