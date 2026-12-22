@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { blobStore } from './almacen.js'
 import { memory, service } from './fotos.js'
 
 const pic = 'data:image/webp;base64,' + Buffer.from('RIFF0000WEBPdatos').toString('base64')
@@ -36,4 +37,26 @@ test('dos subidas a la vez se conservan', async () => {
 test('si el almacén falla, se avisa y no quedan archivos sueltos', async () => {
   const store = memory(); store.write = async () => false
   const { add } = setup(store); assert.equal((await add())[0], 409); assert.equal(store.files.size, 0)
+})
+
+/** Un Vercel Blob de mentira: lo primero que se lee de cada dirección se repite aunque el archivo cambie. */
+function slowBlob() {
+  class BlobNotFoundError extends Error {}
+  const real = new Map(), cdn = new Map(), pause = () => new Promise((r) => setTimeout(r, Math.random() * 4))
+  return { real, cdn, BlobNotFoundError,
+    head: async (n) => { await pause(); if (!real.has(n)) throw new BlobNotFoundError(); return { url: n, pathname: n } },
+    put: async (n, body, o) => { await pause(); if (real.has(n) && !o.allowOverwrite) throw new Error('This blob already exists'); real.set(n, body) },
+    del: async (l) => { for (const n of [l].flat()) real.delete(n) },
+    get: async (n) => { await pause(); if (!cdn.has(n)) cdn.set(n, real.get(n)); return new Response(cdn.get(n)) } }
+}
+test('con la caché atrasada, varios servidores a la vez no pierden ni repiten fotos', async () => {
+  const b = slowBlob(), open = () => setup(blobStore(b, b.get))
+  const one = open(), two = open()
+  await one.add(); await open().read() // la copia queda atrasada en la caché desde aquí
+  for (let i = 0; i < 4; i++) assert.deepEqual((await Promise.all([one.add(), two.add('razas/enanos')])).map((r) => r[0]), [200, 200])
+  const { rev, fotos } = await open().read()
+  assert.deepEqual([rev, fotos['razas/elfos'].length, fotos['razas/enanos'].length], [9, 5, 4])
+  const id = fotos['razas/elfos'][4].id
+  assert.equal((await open().send({ op: 'portada', key: 'razas/elfos', id }))[0], 200); assert.equal((await two.read()).fotos['razas/elfos'][0].id, id)
+  assert.equal((await one.send({ op: 'borrar', key: 'razas/elfos', id }))[0], 200); assert.equal((await open().read()).fotos['razas/elfos'].length, 4)
 })
