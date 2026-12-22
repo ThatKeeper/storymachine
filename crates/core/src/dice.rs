@@ -24,7 +24,8 @@ impl Rng {
 }
 
 /// Evalúa expresiones como `2d6+1d5-3`, `1dFuerza`, `2d20kh1` o `1d20+Destreza`.
-pub fn roll(expr: &str, stat: &dyn Fn(&str) -> Option<i64>, rng: &mut Rng) -> Res<Value> {
+/// `stat` da (base, bono fijo): `1dFuerza` tira el dado de la base y le suma el bono; `Fuerza` a secas vale la suma.
+pub fn roll(expr: &str, stat: &dyn Fn(&str) -> Option<(i64, i64)>, rng: &mut Rng) -> Res<Value> {
     let src: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
     if src.is_empty() { return err("Escribe una tirada, por ejemplo 1d20+3."); }
     if src.len() > 200 { return err("La tirada es demasiado larga."); }
@@ -39,10 +40,10 @@ pub fn roll(expr: &str, stat: &dyn Fn(&str) -> Option<i64>, rng: &mut Rng) -> Re
     if cur.is_empty() { return err(format!("Falta un valor al final de «{expr}».")); }
     terms.push((sign, cur));
     let bad = |t: &str| format!("No entiendo «{t}». Usa algo como 2d6, 1dFuerza o un número.");
-    let value = |s: &str| s.parse::<i64>().ok().filter(|v| *v <= 1_000_000).or_else(|| crate::docs::stat(s).and_then(stat));
+    let value = |s: &str| s.parse::<i64>().ok().filter(|v| *v <= 1_000_000).map(|v| (v, 0)).or_else(|| crate::docs::stat(s).and_then(stat));
     let (mut total, mut parts) = (0i64, vec![]);
     for (sg, t) in terms {
-        if let Some(v) = value(&t) { total += sg * v; parts.push(json!({"text": t, "value": sg * v, "dice": []})); continue; }
+        if let Some((base, bonus)) = value(&t) { let v = base + bonus; total += sg * v; parts.push(json!({"text": t, "value": sg * v, "dice": []})); continue; }
         let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
         let rest = t[digits..].strip_prefix(['d', 'D']).ok_or_else(|| bad(&t))?;
         let n: i64 = if digits == 0 { 1 } else { t[..digits].parse().map_err(|_| bad(&t))? };
@@ -50,7 +51,7 @@ pub fn roll(expr: &str, stat: &dyn Fn(&str) -> Option<i64>, rng: &mut Rng) -> Re
             Some(p) => (&rest[..p], Some((&rest[p..p + 2] == "kh", rest[p + 2..].parse::<usize>().map_err(|_| bad(&t))?))),
             None => (rest, None),
         };
-        let f = value(faces).ok_or_else(|| bad(&t))?;
+        let (f, bonus) = value(faces).ok_or_else(|| bad(&t))?;
         if !(1..=100).contains(&n) || f < 1 { return err("Entre 1 y 100 dados, de al menos 1 cara."); }
         let dice: Vec<i64> = (0..n).map(|_| rng.die(f)).collect();
         let mut kept = dice.clone();
@@ -58,6 +59,7 @@ pub fn roll(expr: &str, stat: &dyn Fn(&str) -> Option<i64>, rng: &mut Rng) -> Re
         let v = sg * kept.iter().sum::<i64>();
         total += v;
         parts.push(json!({"text": t, "value": v, "dice": dice, "faces": f}));
+        if bonus != 0 { total += sg * bonus; parts.push(json!({"text": format!("Bono de {}", crate::docs::stat(faces).unwrap_or(faces)), "value": sg * bonus, "dice": []})); }
     }
     Ok(json!({"total": total, "parts": parts}))
 }
@@ -78,7 +80,7 @@ pub fn challenge(stat: i64, dc: i64, mode: i64, rules: &Value, rng: &mut Rng) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn st(s: &str) -> Option<i64> { (s == "Fuerza").then_some(25) }
+    fn st(s: &str) -> Option<(i64, i64)> { (s == "Fuerza").then_some((25, 0)) }
     #[test]
     fn reproducible_y_en_rango() {
         let (mut a, mut b) = (Rng(7), Rng(7));
@@ -88,6 +90,14 @@ mod tests {
             assert!((0..=34).contains(&x["total"].as_i64().unwrap()));
         }
         assert!(roll("2d20kh1", &st, &mut a).unwrap()["total"].as_i64().unwrap() <= 20);
+    }
+    #[test]
+    fn el_bono_fijo_no_agranda_el_dado() {
+        let st = |s: &str| (s == "Fuerza").then_some((5, 3));
+        let mut r = Rng(4);
+        let all: Vec<i64> = (0..400).map(|_| roll("1dFuerza", &st, &mut r).unwrap()["total"].as_i64().unwrap()).collect();
+        assert_eq!((all.iter().min(), all.iter().max()), (Some(&4), Some(&8)));
+        assert_eq!(roll("Fuerza", &st, &mut r).unwrap()["total"], 8);
     }
     #[test]
     fn rechaza_errores() {

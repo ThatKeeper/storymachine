@@ -52,7 +52,7 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let owned = store::query(conn, "SELECT st.id AS link_id, st.level, t.*, c.name AS class_name, c.base FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id JOIN classes c ON c.id=t.class_id WHERE st.sheet_id=?1 ORDER BY st.level, c.base DESC, c.name, t.tier", &[id.to_string().into()])?;
     let base = &s["stats_json"];
     let genes = s["genes_json"].as_array().cloned().unwrap_or_default();
-    let (mut class_b, mut gene_b, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), vec![]);
+    let (mut class_b, mut gene_b, mut bonus, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), Map::new(), vec![]);
     let max = n(p, "stat_maximo");
     let with_bonus = p["maximo_incluye_bonos"].as_bool().unwrap_or(false);
     let mut spent = 0;
@@ -64,7 +64,8 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         if n(base, st) > max { warnings.push(format!("{st} base ({}) supera el máximo de {max}.", n(base, st))); }
         if n(base, st) < 1 { warnings.push(format!("{st} no puede ser menor que 1.")); }
         spent += n(base, st) - n(p, "stat_inicial");
-        if t < 1 { warnings.push(format!("{st} queda en {t}: así no puede tirar su dado.")); }
+        // El dado es la base, que solo crece con los puntos de nivel; lo demás se suma aparte (1d5+3).
+        bonus.insert(st.into(), json!(t - n(base, st)));
         class_b.insert(st.into(), json!(cb));
         gene_b.insert(st.into(), json!(gb));
         total.insert(st.into(), json!(t));
@@ -104,8 +105,10 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let xp_level = p["experiencia"].as_array().map(|a| a.iter().filter(|x| x.as_i64().unwrap_or(i64::MAX) <= xp).count() as i64 - 1).unwrap_or(0).max(0);
     // Un rasgo puede cambiar cuánta vida da cada punto de Constitución (Inestabilidad Morfológica).
     let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
-    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "total": total, "points": points, "spent": spent,
-        "hp": n(&json!(total), "Constitución") * life, "xp_level": xp_level,
+    let hp = n(&json!(total), "Constitución") * life;
+    if hp < 1 { warnings.push(format!("Constitución queda en {}: así no tiene vida.", n(&json!(total), "Constitución"))); }
+    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "bonus": bonus, "total": total, "points": points, "spent": spent,
+        "hp": hp, "xp_level": xp_level,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {

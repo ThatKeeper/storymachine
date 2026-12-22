@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { act, remove, type Row, save, toast, useData, useDraft } from '../api'
 import { fold, ORDER, type Race } from '../codice'
-import { BAGS, COINS, coins, discordSheet, type Gene, geneNotes, pickDefaults, portrait, pr, raceBonus, sign, slots, toGene } from '../ficha'
+import { BAGS, COINS, coins, die, discordSheet, type Gene, geneNotes, pickDefaults, portrait, pr, raceBonus, sign, slots, toGene } from '../ficha'
 import { morph, useTween } from '../motion'
 import { Confirm, Dialog, Empty, Field, go, Load, Meter, Num, Page, Pick, Saved, STATS, Status, Text } from '../ui'
 import { Board } from './Board'
@@ -78,7 +78,7 @@ function Create() {
     <GenePicker genes={d.genes} race={race} onChange={(genes) => set({ genes })} />,
     <><Text label="Personalidad" rows={6} value={d.personality} onChange={(personality) => set({ personality })} /><Text label="Historia" rows={14} value={d.biography} hint="Después podrás desplegarla en bloques desde la pestaña Trama." onChange={(biography) => set({ biography })} /></>,
     <div className="review"><Seal stats={total} names /><div><dl className="facts">{[['Raza', race?.name], ['Clase', cl?.name], ['Edad', d.age], ['Trabajo', d.occupation], ['Nivel', '0 de 20'], ['Vida', String(hp)], ['Genética', d.genes.map((g) => g.name).join(', ') || 'Sin rasgos']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || 'Sin definir'}</dd></div>)}</dl>
-      <ul className="tally">{STATS.map((k) => <li key={k}><b>{total[k]}</b>{k}</li>)}</ul></div></div>,
+      <ul className="tally">{STATS.map((k) => <li key={k}><b>{die(base, total[k] - base)}</b>{k}</li>)}</ul></div></div>,
   ]
   return <div className="page forge"><header className="folio-head"><a href="#/personajes">Personajes</a><h1>{d.name.trim() || 'Nuevo personaje'}</h1><p>{[race?.name, cl?.name].filter(Boolean).join(', ') || 'Su ficha empieza en blanco.'}</p></header>
     <ol className="steps">{STEPS.map((t, i) => <li key={t}><button aria-current={i === step ? 'step' : undefined} className={done[i] ? 'done' : ''} onClick={() => to(i)}>{t}{i === step && <i className="mark" />}</button></li>)}</ol>
@@ -163,16 +163,16 @@ function Sheet({ row, v, name, profile }: { row: Row; v: Row; name: string; prof
   const [pick, setPick] = useState<number>()
   const [edit, setEdit] = useState<'raza' | 'genes'>()
   const race = races.find((r) => fold(r.name) === fold((profile?.race ?? '').trim())), genes = draft.genes_json as Gene[]
-  // El total se adelanta a lo que el núcleo confirmará al guardar.
-  const total = Object.fromEntries(STATS.map((s) => [s, v.total[s] + draft.stats_json[s] - v.sheet.stats_json[s] + (draft.bonuses_json[s] ?? 0) - (v.sheet.bonuses_json[s] ?? 0)]))
+  // El bono se adelanta a lo que el núcleo confirmará al guardar.
+  const bonus = Object.fromEntries(STATS.map((s) => [s, v.bonus[s] + (draft.bonuses_json[s] ?? 0) - (v.sheet.bonuses_json[s] ?? 0)]))
   const start = rules?.stat_inicial ?? 5, max = rules?.nivel_maximo ?? 20, points = draft.level * (rules?.puntos_por_nivel ?? 6), spent = STATS.reduce((n, s) => n + draft.stats_json[s] - start, 0)
-  const roll = async (s: string) => { const r = await act('roll', { expression: `1d${total[s]}`, sheet_id: '', stats: {}, label: `${s} de ${name}` }); if (r) toast(`${s}: ${r.total} (1d${total[s]})`) }
+  const roll = async (s: string) => { const r = await act('roll', { expression: die(draft.stats_json[s], bonus[s]), sheet_id: '', stats: {}, label: `${s} de ${name}` }); if (r) toast(`${s}: ${r.total} (${die(draft.stats_json[s], bonus[s])})`) }
   const put = (k: 'stats_json' | 'bonuses_json', s: string, n: number) => { if (Number.isFinite(n)) set({ [k]: { ...draft[k], [s]: Math.trunc(n) } }) }
   const gn = geneNotes(genes, race), ready = v.next_xp != null && draft.xp >= v.next_xp && draft.level < max
   const levels = Array.from({ length: Math.max(draft.level, ...v.owned.map((t: Row) => t.level)) + 1 }, (_, i) => i)
   return <><div className="row between sheet-top"><div className="points"><span>{spent <= points ? <><b>{points - spent}</b> {points - spent === 1 ? 'punto' : 'puntos'} por repartir</> : <><b className="warn">{spent - points}</b> puntos de más</>}</span>{points > 0 && <Meter value={spent} max={points} label={`${spent} de ${points} puntos repartidos`} />}</div><Saved s={state} /></div>
     {v.warnings.length > 0 && <ul className="warnings">{v.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
-    <ul className="attrs">{STATS.map((s) => { const parts = [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética']].filter(([n]) => n); return <li key={s}><h3>{s}</h3><button className="die" disabled={total[s] < 1} onClick={() => void roll(s)} aria-label={`Tirar 1d${total[s]} de ${s}`}><b key={total[s]}>{total[s]}</b><span>1d{total[s]}</span></button>
+    <ul className="attrs">{STATS.map((s) => { const parts = [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética']].filter(([n]) => n); return <li key={s}><h3>{s}</h3><button className="die" disabled={draft.stats_json[s] < 1} onClick={() => void roll(s)} aria-label={`Tirar ${die(draft.stats_json[s], bonus[s])} de ${s}`}><b key={draft.stats_json[s]}>1d{draft.stats_json[s]}</b>{bonus[s] !== 0 && <span key={bonus[s]}>{sign(bonus[s])}</span>}</button>
       <div className="step"><button aria-label={`Quitar un punto de ${s}`} disabled={draft.stats_json[s] <= 1} onClick={() => put('stats_json', s, draft.stats_json[s] - 1)}>−</button><input type="number" aria-label={`${s} base`} min={1} value={draft.stats_json[s]} onChange={(e) => put('stats_json', s, e.target.valueAsNumber)} /><button aria-label={`Añadir un punto a ${s}`} onClick={() => put('stats_json', s, draft.stats_json[s] + 1)}>+</button></div>
       <small>{parts.map(([n, t]) => `${sign(n)} ${t}`).join(', ') || 'Sin bonos'}</small><label className="other">Otros<input type="number" aria-label={`${s}, otros bonos`} value={draft.bonuses_json[s] ?? 0} onChange={(e) => put('bonuses_json', s, e.target.valueAsNumber)} /></label></li> })}</ul>
     <div className="sheet-cols"><section><div className="row between"><h2>Camino</h2><div className="row"><button onClick={() => setPick(draft.level)}>Añadir clase o tier</button></div></div>

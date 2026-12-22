@@ -6,6 +6,8 @@ import { STATS } from './ui'
 export type Slot = { amount: number; options: string[]; exclude: boolean; text: string }
 const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'))
 export { sign }
+/** El dado de una estadística: la base son las caras y los bonos fijos van aparte. «1d5+3». */
+export const die = (base: number, bonus = 0) => `1d${base}${bonus ? (bonus > 0 ? `+${bonus}` : bonus) : ''}`
 
 /** «+3 Arcano o Carisma.» → un hueco de +3 con dos opciones. */
 export function slots(r?: Race): Slot[] {
@@ -63,7 +65,7 @@ export function discordSheet(e: Row, p: Row | undefined, v: Row): string {
   const classes = [...new Set(v.owned.map((t: Row) => t.class_name))].join(', ')
   const stat = (k: string) => {
     const b = [[s.race_json[k], 'raza'], [v.class_bonus[k], 'clases'], [v.gene_bonus[k], 'genética'], [s.bonuses_json[k], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
-    return `◇ **${k}:**\n   ➤ **Puntos base:** +${s.stats_json[k]} (1d${s.stats_json[k]})\n   ➤ **Bonificaciones:** ${b.length ? `${b.join(', ')} (1d${v.total[k]})` : ''}`
+    return `◇ **${k}:**\n   ➤ **Puntos base:** +${s.stats_json[k]} (1d${s.stats_json[k]})\n   ➤ **Bonificaciones:** ${b.length ? `${b.join(', ')} (${die(s.stats_json[k], v.bonus[k])})` : ''}`
   }
   const gene = (good: boolean) => ['Anómalo', 'Basal', 'Corporal'].map((k, i) => { const g = genes.filter((x) => x.good === good && x.kind === k); return `➣ **\`${'ⒶⒷⒸ'[i]}\`** ${g.map((x) => `\`[ T${x.tier} | ${good ? '-' : '+'}${x.tier} PR ]\` ${x.name}`).join(', ') || 'Ninguno'}` }).join('\n')
   const levels = [...new Set<number>(v.owned.map((t: Row) => t.level))].sort((a, b) => a - b)

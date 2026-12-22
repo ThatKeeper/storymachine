@@ -201,7 +201,7 @@ impl App {
                         let e = store::must(&c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
                         let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
                         st.add(combat::Fighter { name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
-                            stats: serde_json::from_value(v["total"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
+                            stats: serde_json::from_value(v["sheet"]["stats_json"].clone())?, bonus: serde_json::from_value(v["bonus"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
                             absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() })?;
                     }
                     "start" => st.start()?,
@@ -275,8 +275,9 @@ fn home(c: &Connection) -> Res<Value> {
     }))
 }
 
-fn sheet_stats(c: &Connection, a: &Value) -> Res<Value> {
-    match a["sheet_id"].as_str().filter(|x| !x.is_empty()) { Some(id) => Ok(rules::sheet(c, id)?["total"].clone()), None => Ok(a["stats"].clone()) }
+/// Estadísticas de quien tira, como (base, bono fijo).
+fn sheet_stats(c: &Connection, a: &Value) -> Res<(Value, Value)> {
+    match a["sheet_id"].as_str().filter(|x| !x.is_empty()) { Some(id) => { let v = rules::sheet(c, id)?; Ok((v["sheet"]["stats_json"].clone(), v["bonus"].clone())) } None => Ok((a["stats"].clone(), Value::Null)) }
 }
 fn save_roll(c: &mut Connection, label: &str, expr: &str, seed: u64, res: Value) -> Res<Value> {
     let op = Op::begin(c, "Tirada")?;
@@ -287,20 +288,20 @@ fn save_roll(c: &mut Connection, label: &str, expr: &str, seed: u64, res: Value)
     store::must(c, "rolls", &id)
 }
 fn roll(c: &mut Connection, a: &Value) -> Res<Value> {
-    let st = sheet_stats(c, a)?;
+    let (st, bonus) = sheet_stats(c, a)?;
     let e = s(a, "expression")?;
     let mut rng = a["seed"].as_str().and_then(|x| x.parse().ok()).map(dice::Rng).unwrap_or_else(dice::Rng::from_entropy);
     let seed = rng.0;
-    let r = dice::roll(e, &|x| st[x].as_i64(), &mut rng)?;
+    let r = dice::roll(e, &|x| Some((st[x].as_i64()?, bonus[x].as_i64().unwrap_or(0))), &mut rng)?;
     save_roll(c, a["label"].as_str().unwrap_or(""), e, seed, r)
 }
 fn challenge(c: &mut Connection, a: &Value) -> Res<Value> {
-    let st = sheet_stats(c, a)?;
+    let (st, bonus) = sheet_stats(c, a)?;
     let k = s(a, "stat")?;
     let rules = rules::current(c)?;
     let mut rng = dice::Rng::from_entropy();
     let seed = rng.0;
-    let r = dice::challenge(st[k].as_i64().unwrap_or(0), a["dc"].as_i64().unwrap_or(10), a["mode"].as_i64().unwrap_or(0), &rules, &mut rng);
+    let r = dice::challenge(st[k].as_i64().unwrap_or(0) + bonus[k].as_i64().unwrap_or(0), a["dc"].as_i64().unwrap_or(10), a["mode"].as_i64().unwrap_or(0), &rules, &mut rng);
     save_roll(c, a["label"].as_str().unwrap_or(""), &format!("Desafío de {k}"), seed, r)
 }
 

@@ -22,13 +22,16 @@
 
 - **D-16** Los personajes tienen sección propia, con creador, hoja y trama. Las fichas rápidas de «Mundo» siguen sirviendo para personajes secundarios.
 - **D-17** La trama de un personaje son bloques unidos, siempre hacia delante. Es independiente de la cronología: un bloque solo pasa a ella cuando el autor lo pide.
+- **D-18** (autor) El dado de una estadística es su base, que solo crece con los puntos de nivel. Raza, clase, genética y otros bonos se suman aparte: 1d5+3, no 1d8.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
 - El tope de 50 se aplica a la estadística base, no a los bonos.
 - Los requisitos de clase se comparan con la estadística base; los desafíos usan el total.
 - La defensa máxima suma 1d de Fuerza y no se acumula.
-- Los bonos de raza y genética se suman al total, no a la estadística base, así que no cuentan para requisitos ni para el tope de 50.
+- Los bonos fijos no forman parte de la base, así que no cuentan para requisitos ni para el tope de 50.
+- La vida, los modificadores de desafío y la iniciativa usan base más bonos. El crítico y la pifia miran solo el dado.
+- Los daños Psíquico y Sagrado ignoran los bonos fijos de Constitución, como dicen los documentos. Contundente y Perforante reducen solo el dado de Constitución.
 - Los Puntos de Rasgo sobrantes se avisan pero no se bloquean: el documento prohíbe superar 0 y a la vez permite gastarlos más adelante por narración.
 - El laboratorio solo ataca y defiende: sin movimiento, esquives ni habilidades de clase.
 

@@ -382,6 +382,14 @@ fn crea_un_personaje_segun_la_ficha_y_lo_deshace_entero() {
         "genes_json": [{"name": "Definido", "tier": 1, "good": true, "bonuses": {"Fuerza": 5}}, {"name": "Inestabilidad Morfológica", "tier": 3, "good": false, "bonuses": {}, "life": 4}]}));
     let sh = t.list("sheets", json!({"character_id": id})).remove(0);
     let v = t.ok("sheet.view", json!({"id": sh["id"]}));
+    // El dado sigue siendo 1d5: raza y genética van aparte. Tirar «1dFuerza» da entre 8 y 12.
+    assert_eq!((&v["sheet"]["stats_json"]["Fuerza"], &v["bonus"]["Fuerza"], &v["bonus"]["Carisma"]), (&json!(5), &json!(7), &json!(0)));
+    for _ in 0..40 { let r = t.ok("roll", json!({"expression": "1dFuerza", "sheet_id": sh["id"], "stats": {}})); assert!((8..=12).contains(&r["total"].as_i64().unwrap())); }
+    let e = t.ok("combat.create", json!({"title": "Prueba"}));
+    let e = t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": sh["id"], "side": "A"}));
+    let f = &e["state_json"]["fighters"][0];
+    assert_eq!((&f["stats"]["Fuerza"], &f["bonus"]["Fuerza"], &f["hp"]), (&json!(5), &json!(7), &json!(32)));
+    t.ok("undo", json!({})); t.ok("undo", json!({}));
     // 5 de base, 2 de raza y 5 del rasgo; la vida usa los 4 puntos por Constitución del rasgo negativo.
     assert_eq!((&v["total"]["Fuerza"], &v["total"]["Constitución"], &v["hp"], &v["spent"]), (&json!(12), &json!(8), &json!(32), &json!(0)));
     assert_eq!((&v["owned"][0]["class_name"], &v["owned"][0]["level"]), (&json!("Guerrero"), &json!(0)));
@@ -438,4 +446,33 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     assert_eq!((&v["sheet"]["level"], &v["sheet"]["bag"], &v["hp"]), (&json!(3), &json!(3), &json!(25)));
     app.call("undo", &json!({})).unwrap();
     assert_eq!(app.call("sheet.view", &json!({"id": id})).unwrap()["sheet"]["level"], 0);
+}
+
+#[test]
+fn en_combate_los_bonos_fijos_se_suman_aparte_del_dado() {
+    use sm_core::combat::{Attack, Combat, Fighter};
+    let r: Value = serde_json::from_str(include_str!("../../../contenido/reglas/arkenadia.json")).unwrap();
+    let f = |id: &str, side: &str, bonus: Value| -> Fighter {
+        let st: serde_json::Map<String, Value> = ["Fuerza", "Constitución", "Inteligencia", "Arcano", "Carisma", "Destreza"].iter().map(|s| (s.to_string(), json!(5))).collect();
+        serde_json::from_value(json!({"id": id, "name": id, "side": side, "stats": st, "bonus": bonus, "hp": 9999, "hp_max": 9999})).unwrap()
+    };
+    let max = |a: Value, d: Value, kind: &str| {
+        let mut c = Combat::new(9);
+        c.add(f("a", "A", a)).unwrap(); c.add(f("b", "B", d)).unwrap();
+        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true };
+        (0..400).map(|_| c.attack(0, 1, &atk, &r).unwrap()).max().unwrap()
+    };
+    // Sin defensa ni crítico el tope es 5 + 3; el dado nunca pasa a 1d8 con crítico propio.
+    assert_eq!(max(json!({"Fuerza": 3}), json!({}), "Verdadero"), 8);
+    // Un bono de Constitución enorme lo para todo salvo la pifia al defender (1 de cada 5); Psíquico lo ignora.
+    let hits = |kind: &str| {
+        let mut c = Combat::new(9);
+        c.add(f("a", "A", json!({"Fuerza": 3}))).unwrap(); c.add(f("b", "B", json!({"Constitución": 90}))).unwrap();
+        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true };
+        (0..1000).filter(|_| c.attack(0, 1, &atk, &r).unwrap() > 0).count()
+    };
+    assert!((140..260).contains(&hits("Normal")), "{}", hits("Normal"));
+    assert!(hits("Psíquico") > 700, "{}", hits("Psíquico"));
+    // Una penalización mayor que el dado no da vida ni impide combatir.
+    assert_eq!(max(json!({"Fuerza": -5}), json!({}), "Verdadero"), 0);
 }

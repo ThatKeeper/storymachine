@@ -14,7 +14,9 @@ pub struct Effect {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Fighter {
-    pub id: String, pub name: String, pub side: String, pub sheet_id: Option<String>, pub stats: BTreeMap<String, i64>,
+    pub id: String, pub name: String, pub side: String, pub sheet_id: Option<String>,
+    /// Base (las caras del dado) y bonos fijos de raza, clase, genética y otros, que se suman aparte.
+    pub stats: BTreeMap<String, i64>, pub bonus: BTreeMap<String, i64>,
     pub hp: i64, pub hp_max: i64, pub pos: i64, pub initiative: i64, pub armor: i64,
     pub atk_extra: String, pub def_extra: String, pub absolute_stat: String,
     /// Criatura del bestiario o portador de una maldición (daños Anómalo y Sagrado).
@@ -27,11 +29,18 @@ pub struct Fighter {
 pub struct Combat { pub round: i64, pub turn: usize, pub started: bool, pub seed: String, pub rng: Rng, pub fighters: Vec<Fighter>, pub log: Vec<String> }
 
 impl Fighter {
-    /// Estadística con reducciones. No se suman entre sí: cuenta solo la mayor.
-    pub fn stat(&self, s: &str) -> i64 {
+    /// Reducciones de un estado. No se suman entre sí: cuenta solo la mayor.
+    fn cut(&self, s: &str, v: i64) -> i64 {
         let cut = self.effects.iter().filter(|e| e.stat.as_deref().is_none_or(|x| x == s)).map(|e| e.stat_pct).max().unwrap_or(0);
-        (self.stats.get(s).copied().unwrap_or(1) * (100 - cut) / 100).max(1)
+        v * (100 - cut) / 100
     }
+    /// Caras del dado de una estadística: solo su base.
+    pub fn faces(&self, s: &str) -> i64 { self.cut(s, self.stats.get(s).copied().unwrap_or(1)).max(1) }
+    /// Bono fijo que acompaña a ese dado.
+    pub fn fixed(&self, s: &str) -> i64 { self.cut(s, self.bonus.get(s).copied().unwrap_or(0)) }
+    /// Valor completo, para los modificadores de desafío e iniciativa.
+    pub fn stat(&self, s: &str) -> i64 { (self.faces(s) + self.fixed(s)).max(1) }
+    fn both(&self, s: &str) -> Option<(i64, i64)> { Some((self.faces(s), self.fixed(s))) }
     fn blocked(&self, f: fn(&Effect) -> bool) -> Option<&str> { self.effects.iter().find(|e| f(e)).map(|e| e.nombre.as_str()) }
     pub fn active(&self) -> bool { !self.out && self.downed.is_none() }
 }
@@ -51,7 +60,7 @@ impl Combat {
         if f.name.trim().is_empty() { return err("El combatiente necesita un nombre."); }
         for st in STATS { if f.stats.get(st).copied().unwrap_or(0) < 1 { return err(format!("{st} debe ser 1 o más.")); } }
         if f.hp_max < 1 { return err("La vida máxima debe ser 1 o más."); }
-        for e in [&f.atk_extra, &f.def_extra] { if !e.trim().is_empty() { roll(e, &|x| f.stats.get(x).copied(), &mut Rng(1))?; } }
+        for e in [&f.atk_extra, &f.def_extra] { if !e.trim().is_empty() { roll(e, &|x| f.both(x), &mut Rng(1))?; } }
         if f.id.is_empty() { f.id = crate::store::new_id(); }
         if f.absolute_stat.is_empty() { f.absolute_stat = "Fuerza".into(); }
         if self.started { f.initiative = self.initiative(&f); }
@@ -196,12 +205,13 @@ impl Combat {
             }
         }
         // Ataque
-        let faces = att.stat(a.stat);
+        let faces = att.faces(a.stat);
         let nat = self.rng.die(faces);
-        let look = |x: &str| Some(att.stat(x));
-        let mut total = nat;
+        let look = |x: &str| att.both(x);
+        let mut total = nat + att.fixed(a.stat);
         for e in [a.extra, att.atk_extra.as_str()] { if !e.trim().is_empty() { total += roll(e, &look, &mut self.rng)?["total"].as_i64().unwrap(); } }
         let mut line = format!("{} ataca a {} con {} ({kind}): {nat}{}", att.name, def.name, a.stat, if total != nat { format!(", {total} con bonos") } else { String::new() });
+        total = total.max(0);
         if nat == 1 && faces > 1 {
             if a.stat == "Arcano" { self.say(format!("{line}. Fallo crítico: el hechizo no sale y gasta su carga.")); return Ok(0); }
             self.fighters[i].lose_turn = true;
@@ -225,23 +235,23 @@ impl Combat {
             let cd = int(r, "/combate/cd/esquivar", 1);
             self.fighters[t].cds.insert("esquivar".into(), cd + 1);
         } else if !sacrifice && ty["ignora_defensa"] != true && a.reaction != "ninguna" {
-            let cf = def.stat("Constitución");
+            let cf = def.faces("Constitución");
             let d = self.rng.die(cf);
             if d == 1 && cf > 1 {
                 sacrifice = true;
                 self.fighters[t].lose_turn = true;
                 line += &format!(". {} saca 1 al defender: recibe todo y perderá su próximo turno", def.name);
             } else {
-                defense = d - round_half(d, int(ty, "/ignora_const_pct", 0));
+                defense = d - round_half(d, int(ty, "/ignora_const_pct", 0)) + if ty["ignora_fijos"] == true { 0 } else { def.fixed("Constitución") };
                 if !def.def_extra.trim().is_empty() {
-                    let x = roll(&def.def_extra, &|x| Some(def.stat(x)), &mut self.rng)?;
+                    let x = roll(&def.def_extra, &|x| def.both(x), &mut self.rng)?;
                     for p in x["parts"].as_array().unwrap() {
                         let fixed = p["dice"].as_array().unwrap().is_empty();
                         if (fixed && ty["ignora_fijos"] == true) || (!fixed && ty["ignora_dados_extra"] == true) { continue; }
                         defense += p["value"].as_i64().unwrap();
                     }
                 }
-                if d == cf || def.absolute { let k = if def.absolute { def.absolute_stat.as_str() } else { "Fuerza" }; defense += self.rng.die(def.stat(k)); }
+                if d == cf || def.absolute { let k = if def.absolute { def.absolute_stat.as_str() } else { "Fuerza" }; defense += self.rng.die(def.faces(k)) + def.fixed(k); }
                 let cut = def.effects.iter().map(|e| e.defensa_pct).max().unwrap_or(0);
                 defense = round_half(defense, 100 - cut).max(0);
                 line += &format!(". {} defiende {defense}", def.name);

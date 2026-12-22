@@ -33,9 +33,11 @@ test('crea un personaje con la ficha completa', async ({ page }) => {
   await page.getByRole('button', { name: 'Ficha', exact: true }).click()
   await page.getByRole('button', { name: 'Crear personaje' }).click()
   await expect(page.locator('.hero')).toContainText('Asmana, Guerrero, Cartógrafa')
-  await expect(page.getByLabel('Tirar 1d13 de Arcano')).toBeVisible(); await expect(page.getByLabel('Tirar 1d7 de Fuerza')).toBeVisible()
+  await expect(page.getByLabel('Tirar 1d5+8 de Arcano')).toBeVisible(); await expect(page.getByLabel('Tirar 1d5+2 de Fuerza')).toBeVisible()
   await page.getByLabel('Nivel').fill('1'); await page.getByLabel('Añadir un punto a Fuerza').click()
   await expect(page.locator('.points')).toContainText('5 puntos por repartir')
+  // Los puntos de nivel agrandan el dado; los bonos siguen aparte.
+  await page.getByLabel('Tirar 1d6+2 de Fuerza').click(); await expect(page.locator('.toast:not(.ghost)')).toContainText('1d6+2')
   await page.getByLabel('Hueco 1').fill('Brújula rota'); await expect(page.locator('.sheet-top .saved')).toHaveText('Guardado')
   await page.getByRole('button', { name: 'Preparar para Discord' }).click()
   await expect(page.locator('.part').first()).toContainText('FICHA DE PERSONAJE'); await expect(page.locator('main')).toContainText('Brújula rota (1)')
