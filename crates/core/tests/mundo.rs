@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 /// La carga inicial se hace una vez; cada prueba trabaja sobre su propia copia.
 static SEED: LazyLock<tempfile::TempDir> = LazyLock::new(|| { let d = tempfile::tempdir().unwrap(); drop(App::open(d.path()).unwrap()); d });
 struct T { app: App, _d: tempfile::TempDir }
+/// Nombres del Mapa del Mundo Conocido, que ya vienen con ficha.
+const PLACES: usize = 75;
 impl T {
     fn new() -> Self {
         let d = tempfile::tempdir().unwrap();
@@ -30,7 +32,7 @@ fn carga_inicial_fiel_a_los_documentos() {
         assert_eq!(d["content"].as_str().unwrap(), std::fs::read_to_string(root.join(d["path"].as_str().unwrap())).unwrap());
     }
     // Nada entra en el mundo sin aprobación.
-    assert!(t.list("entities", json!({})).is_empty() && t.list("events", json!({})).is_empty());
+    assert!(t.list("entities", json!({})).iter().all(|e| e["kind"] == "lugar" && !e["map_json"].is_null()) && t.list("events", json!({})).is_empty());
     assert_eq!(t.list("contradictions", json!({"state": "pendiente"})).len(), 18);
     let classes = t.list("classes", json!({}));
     for c in &classes {
@@ -61,10 +63,10 @@ fn propuestas_se_aplican_una_sola_vez_y_se_deshacen() {
     let brikios = p.iter().find(|x| x["title"] == "Brikios").unwrap();
     assert!(brikios["section_id"].is_string());
     t.ok("proposal.accept", json!({"ids": [brikios["id"]], "status": "canon"}));
-    assert_eq!(t.list("entities", json!({"status": "canon"})).len(), 1);
+    assert_eq!(t.list("entities", json!({"status": "canon"})).len(), PLACES + 1);
     assert!(t.no("proposal.accept", json!({"ids": [brikios["id"]], "status": "canon"})).contains("ya se revisó"));
     t.ok("undo", json!({}));
-    assert!(t.list("entities", json!({})).is_empty());
+    assert_eq!(t.list("entities", json!({})).len(), PLACES);
     assert_eq!(t.list("proposals", json!({"state": "pendiente"})).len(), p.len());
     // Todas las propuestas del lore son aplicables.
     let ids: Vec<_> = p.iter().map(|x| x["id"].clone()).collect();
@@ -162,13 +164,13 @@ fn copias_restauracion_y_exportacion() {
     let b = t.ok("backup.create", json!({}));
     t.person("Leo");
     let safety = t.ok("backup.restore", json!({"name": b}));
-    assert_eq!(t.list("entities", json!({})).len(), 1);
+    assert_eq!(t.list("entities", json!({})).len(), PLACES + 1);
     t.ok("backup.restore", json!({"name": safety}));
-    assert_eq!(t.list("entities", json!({})).len(), 2);
+    assert_eq!(t.list("entities", json!({})).len(), PLACES + 2);
     std::fs::write(t.app.dir.join("copias/rota.arkenadia"), "basura").unwrap();
     t.no("backup.restore", json!({"name": "rota.arkenadia"}));
     t.no("backup.restore", json!({"name": "../mundo.arkenadia"}));
-    assert_eq!(t.list("entities", json!({})).len(), 2);
+    assert_eq!(t.list("entities", json!({})).len(), PLACES + 2);
     let dir = std::path::PathBuf::from(t.ok("export", json!({})).as_str().unwrap());
     assert!(dir.join("Mundo/personaje/Ana.md").exists());
     let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contenido/documentos/Lore/Lore completo.md")).unwrap();
@@ -360,7 +362,7 @@ fn mundo_en_memoria_va_y_vuelve_entre_web_y_escritorio() {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join(sm_core::DB), web.to_bytes().unwrap()).unwrap();
     let back = App::open(d.path()).unwrap();
-    assert_eq!(back.call("list", &json!({"table": "entities"})).unwrap().as_array().unwrap().len(), 2);
+    assert_eq!(back.call("list", &json!({"table": "entities"})).unwrap().as_array().unwrap().len(), PLACES + 2);
     assert!(App::from_bytes(Some(&[7; 500])).is_err());
     let mut broken = file.clone();
     broken.truncate(9000);
@@ -394,7 +396,7 @@ fn un_mundo_anterior_recibe_los_documentos_nuevos() {
     let list = |tb: &str, w: Value| app.call("list", &json!({"table": tb, "where": w})).unwrap().as_array().unwrap().clone();
     assert_eq!(list("documents", json!({})).len(), 49);
     assert_eq!(list("documents", json!({"id": edited}))[0]["status"], "canon");
-    assert_eq!(list("entities", json!({}))[0]["id"], json!(me));
+    assert_eq!(list("entities", json!({"kind": "personaje"}))[0]["id"], json!(me));
     assert_eq!((list("classes", json!({})).len(), list("contradictions", json!({})).len()), (42, 18));
     assert!(!app.call("folder", &json!({"prefix": "Sistemas/Razas/"})).unwrap().as_array().unwrap().is_empty());
     // La segunda vez no hay nada que añadir.
@@ -428,7 +430,8 @@ fn crea_un_personaje_segun_la_ficha_y_lo_deshace_entero() {
     assert!(t.no("character.create", json!({"name": "X", "image": "https://example.com/x.png"})).contains("retrato"));
     assert!(t.no("character.create", json!({"name": "X", "class_id": "nada"})).contains("clase"));
     assert_eq!(t.ok("undo", json!({})), "Crear personaje");
-    for x in ["entities", "profiles", "sheets", "sheet_tiers", "blocks"] { assert!(t.list(x, json!({})).is_empty(), "{x}"); }
+    for x in ["profiles", "sheets", "sheet_tiers", "blocks"] { assert!(t.list(x, json!({})).is_empty(), "{x}"); }
+    assert_eq!(t.list("entities", json!({})).len(), PLACES);
 }
 
 #[test]
@@ -466,7 +469,7 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     let id = t.ok("sheet.create", json!({"character_id": me}));
     t.save("sheets", json!({"id": id, "level": 3}));
     t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
-        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore;
+        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; DELETE FROM entities WHERE id LIKE 'mapa-%'; ALTER TABLE entities DROP COLUMN map_json; ALTER TABLE entities DROP COLUMN lore;
         UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json') WHERE tbl='sheets';
         PRAGMA user_version=1;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
@@ -515,7 +518,7 @@ fn los_personajes_del_lore_se_distinguen_y_los_objetos_puestos_suman_aparte() {
     assert_eq!((&who(&id)["lore"], &who(&json!(me))["lore"]), (&json!(1), &json!(0)));
     assert!(!t.ok("home", json!({}))["characters"].as_array().unwrap().iter().any(|c| c["id"] == id));
     // Un mundo anterior a esta versión reconoce los suyos al abrirse.
-    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
+    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; DELETE FROM entities WHERE id LIKE 'mapa-%'; ALTER TABLE entities DROP COLUMN map_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let all = app.call("list", &json!({"table": "entities"})).unwrap();
     assert_eq!(all.as_array().unwrap().iter().filter(|e| e["lore"] == 1).map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![id]);
@@ -618,4 +621,30 @@ fn las_pasivas_que_siempre_cuentan_llegan_a_los_dados() {
     t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
     let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();
     assert_eq!((&f["weapons"][0]["extra"], &f["atk_extra"], &f["def_extra"]), (&json!("2d5+1"), &json!("1d4"), &json!("1d5")));
+}
+
+#[test]
+fn los_lugares_del_mapa_tienen_ficha_y_respetan_las_del_autor() {
+    let t = T::new();
+    let l = t.list("entities", json!({"kind": "lugar"}));
+    assert_eq!(l.len(), PLACES);
+    let q = l.iter().find(|e| e["name"] == "Quizu").unwrap();
+    assert_eq!(q["map_json"], json!({"i": 4, "x": 2112, "y": 527, "tipo": "c"}));
+    assert!(t.ok("search", json!({"q": "quizu"})).to_string().contains("Quizu"));
+    // Un mundo anterior donde el autor ya escribió «fenrir» conserva su texto y gana el sitio.
+    let old = T::new();
+    old.app.lock().execute_batch("DELETE FROM entities; DELETE FROM search; ALTER TABLE entities DROP COLUMN map_json; INSERT INTO entities(id,kind,name,summary) VALUES('mio','lugar','FENRIR','Mi texto'),('p','personaje','Creta',''); PRAGMA user_version=5;").unwrap();
+    let app = App::from_bytes(Some(&old.app.to_bytes().unwrap())).unwrap();
+    let all = app.call("list", &json!({"table": "entities"})).unwrap();
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), PLACES + 1);
+    let mine = all.iter().find(|e| e["id"] == "mio").unwrap();
+    assert!(mine["summary"] == "Mi texto" && mine["map_json"]["i"] == 5, "{mine}");
+    assert!(all.iter().find(|e| e["id"] == "p").unwrap()["map_json"].is_null() && all.iter().any(|e| e["id"] == "mapa-9"));
+    // Lo que se dibuja en el mapa viaja con el mundo.
+    assert!(t.ok("map.get", json!({})).is_null());
+    t.ok("map.save", json!({"data": {"markers": [{"id": 1}]}}));
+    let copy = App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
+    assert_eq!(copy.call("map.get", &json!({})).unwrap()["markers"][0]["id"], 1);
+    assert!(t.no("map.save", json!({"data": 3})).contains("mapa"));
 }

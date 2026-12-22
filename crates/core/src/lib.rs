@@ -256,6 +256,9 @@ impl App {
             }
             "discord.split" => json!(text::split_message(s(a, "text")?, 2000)),
             "discord.save" => discord_save(&mut c, a)?,
+            // Marcadores, rutas y etiquetas del mapa: viajan con el mundo y sus copias.
+            "map.get" => store::meta_get(&c, "mapa")?.unwrap_or(Value::Null),
+            "map.save" => { if !a["data"].is_object() || a["data"].to_string().len() > 4_000_000 { return err("Los datos del mapa no son válidos."); } store::meta_set(&c, "mapa", &a["data"])?; Value::Null }
             "ai.status" => ai::status(&c)?,
             "ai.settings" => { ai::save_settings(&c, &a["settings"])?; ai::status(&c)? }
             #[cfg(not(target_arch = "wasm32"))]

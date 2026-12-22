@@ -23,6 +23,8 @@ function photos(): Plugin {
 export default defineConfig({
   plugins: [react(), photos()],
   clearScreen: false,
+  // «@/» solo lo usa el mapa, que conserva los nombres de su repositorio.
+  resolve: { alias: [{ find: /^@\//, replacement: `${import.meta.dirname}/src/mapa/` }] },
   build: { target: 'es2022', chunkSizeWarningLimit: 900, assetsInlineLimit: 0 },
   worker: { format: 'es' },
   preview: { port: 4173, strictPort: true, host: '127.0.0.1', headers },

@@ -1,11 +1,12 @@
 import { isTauri } from '@tauri-apps/api/core'
-import { Component, type ReactNode, useEffect, useState } from 'react'
+import { Component, lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { act, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
-import { Empty, go } from './ui'
+import { Empty, go, Load } from './ui'
 import { morph, useLeave } from './motion'
 import { Home } from './views/Home'
 import { Contradictions, Documents, Inbox, Soon, Timeline } from './views/Canon'
 import { Characters } from './views/Characters'
+import { Places } from './lugares'
 import { World } from './views/World'
 import { Discord, Writing } from './views/Story'
 import { Bestiary, Genetics, Races } from './views/Codex'
@@ -15,12 +16,16 @@ import { Jobs, Things } from './views/Jobs'
 import { Classes, Rules } from './views/Rules'
 import { Claude, Settings } from './views/System'
 
+// El mapa pesa lo suyo: solo se descarga al abrirlo.
+const WorldMap = lazy(() => import('./views/WorldMap'))
+const MapView = (p: { id?: string; sub?: string }) => <Suspense fallback={<div className="page"><Load /></div>}><WorldMap {...p} /></Suspense>
+
 type View = (p: { id?: string; sub?: string }) => ReactNode
 const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Inicio', items: [['inicio', 'Inicio', Home]] },
   { name: 'Personajes', items: [['personajes', 'Personajes', Characters]] },
   { name: 'Códice', items: [['razas', 'Razas', Races], ['bestiario', 'Bestiario', Bestiary], ['genetica', 'Genética', Genetics], ['clases', 'Clases', Classes], ['trabajos', 'Trabajos', Jobs], ['catalogo', 'Objetos y artes', Things], ['reglas', 'Reglas', Rules], ['documentos', 'Documentos', Documents]] },
-  { name: 'Mundo', items: [['mundo', 'Fichas', World], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions]] },
+  { name: 'Mundo', items: [['mundo', 'Fichas', World], ['mapa', 'Mapa', MapView], ['ubicaciones', 'Ubicaciones', Places], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions]] },
   { name: 'Historia', items: [['escritura', 'Escritura', Writing], ['discord', 'Mensajes de Discord', Discord]] },
   { name: 'Mesa', items: [['combate', 'Combate', Combat], ['dados', 'Dados y desafíos', Dice], ['laboratorio', 'Laboratorio', Lab]] },
   { name: 'Aplicación', items: [['ajustes', 'Ajustes y copias', Settings], ['claude', 'Claude', Claude], ['proximamente', 'Próximamente', Soon]] },
@@ -54,7 +59,7 @@ export function App() {
     }
     const undo = async () => { await flushAll(); const l = await act<string>('undo'); if (l) toast(`Deshecho: ${l}`) }
     const k = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return
+      if (!(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)
       if (e.key === 'k') { e.preventDefault(); setFind(true) }
       else if (e.key === 'z' && !e.shiftKey && !typing) { e.preventDefault(); void undo() }

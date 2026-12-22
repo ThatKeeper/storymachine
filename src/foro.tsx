@@ -4,7 +4,7 @@ import { fold } from './codice'
 import { CardPhoto, Cover, PhotoButton, Photos, useCovers } from './fotos'
 import { Empty } from './ui'
 
-export type Post = { key: string; href?: string; title: string; lead?: string; text?: string; tags: string[]; /** Etiquetas que solo valen juntas (una etapa de una criatura). */ sets?: string[][]; foot?: ReactNode; count?: string; group?: string; edge?: string; action?: ReactNode; /** Dirección de sus fotos. */ photo?: string; was?: string; body?: ReactNode }
+export type Post = { key: string; href?: string; title: string; lead?: string; text?: string; tags: string[]; /** Etiquetas que solo valen juntas (una etapa de una criatura). */ sets?: string[][]; foot?: ReactNode; count?: string; group?: string; edge?: string; action?: ReactNode; /** Dirección de sus fotos. */ photo?: string; was?: string; body?: ReactNode; /** Lo que ocupa el sitio de la foto si no hay. */ top?: ReactNode }
 export type Filter = { name: string; all: string; values: string[] }
 const STEP = 48
 
@@ -22,7 +22,7 @@ export function Forum({ posts, filters = [], groups, find = 'Filtrar por nombre'
     {rows.length > max && <button className="more" onClick={() => setMax(max + STEP * 2)}>Ver más, quedan {rows.length - max}</button>}</>
 }
 function PostView({ p, cover }: { p: Post; cover?: string }) {
-  const inside = <><Cover src={cover} /><strong className="post-title">{p.title}</strong><span className="tags">{p.tags.filter((t) => t !== p.group).map((t) => <span key={t}>{t}</span>)}</span>{p.lead && <em>{p.lead}</em>}{p.text && <span className="cut">{p.text}</span>}{p.body}{(p.foot || p.count) && <span className="post-foot"><span>{p.foot}</span>{p.count && <small>{p.count}</small>}</span>}</>
+  const inside = <>{cover ? <Cover src={cover} /> : p.top}<strong className="post-title">{p.title}</strong><span className="tags">{p.tags.filter((t) => t !== p.group).map((t) => <span key={t}>{t}</span>)}</span>{p.lead && <em>{p.lead}</em>}{p.text && <span className="cut">{p.text}</span>}{p.body}{(p.foot || p.count) && <span className="post-foot"><span>{p.foot}</span>{p.count && <small>{p.count}</small>}</span>}</>
   const cls = `post${p.edge ? ` edge ${p.edge}` : ''}`
   return p.href ? <a className={cls} href={p.href}>{inside}</a> : <article className={cls}>{inside}{p.action ?? (p.photo && <PhotoButton of={p.photo} name={p.title} has={!!cover} />)}</article>
 }

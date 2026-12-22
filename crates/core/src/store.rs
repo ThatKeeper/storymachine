@@ -4,7 +4,7 @@ use crate::{err, Res};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql"), include_str!("../migrations/004_fotos.sql"), include_str!("../migrations/005_equipo.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql"), include_str!("../migrations/004_fotos.sql"), include_str!("../migrations/005_equipo.sql"), include_str!("../migrations/006_mapa.sql")];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// Tablas que la interfaz puede leer y escribir de forma genérica.

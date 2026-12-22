@@ -65,6 +65,7 @@ export function useDraft(table: string, row: Row, label: string) {
   const [state, setState] = useState<SaveState>('guardado')
   const dirty = useRef<Record<string, unknown>>({})
   const timer = useRef(0)
+  const flying = useRef(0) // guardados enviados que aún no han vuelto
   const id = row.id as string
   const flush = useCallback(async () => {
     clearTimeout(timer.current)
@@ -72,10 +73,10 @@ export function useDraft(table: string, row: Row, label: string) {
     if (!Object.keys(patch).length) return
     dirty.current = {}
     waiting.delete(dirty)
-    pendingEdits++
+    pendingEdits++; flying.current++
     try {
-      await call('save', { table, row: { ...patch, id }, label, coalesce: true })
-      if (!Object.keys(dirty.current).length) setState('guardado')
+      await call('save', { table, row: { ...patch, id }, label, coalesce: true }).finally(() => flying.current--)
+      if (!flying.current && !Object.keys(dirty.current).length) setState('guardado')
       changed()
     } catch (e) {
       dirty.current = { ...patch, ...dirty.current } // no se pierde lo escrito
@@ -85,7 +86,7 @@ export function useDraft(table: string, row: Row, label: string) {
   }, [table, id, label])
   useEffect(() => { pending.add(flush); return () => { pending.delete(flush); void flush() } }, [flush])
   // Un cambio externo (deshacer, otra vista) entra solo si no hay texto sin guardar.
-  useEffect(() => { if (!Object.keys(dirty.current).length) setDraft(row) }, [row])
+  useEffect(() => { if (!flying.current && !Object.keys(dirty.current).length) setDraft(row) }, [row])
   const set = (patch: Record<string, unknown>) => {
     setDraft((d: Row) => ({ ...d, ...patch }))
     dirty.current = { ...dirty.current, ...patch }

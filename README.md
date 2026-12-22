@@ -31,6 +31,7 @@ En desarrollo se usa un almacén en memoria con la clave `clave-de-prueba`.
 
 ## Tus datos
 
+- El mapa interactivo (Mundo, **Mapa**) guarda marcadores, rutas y etiquetas dentro de tu mundo, así que van en el archivo descargado.
 - Quien visita la web ve los documentos incluidos, nunca tu mundo: cada navegador tiene el suyo.
 - Para pasar tu mundo de un navegador a otro: Ajustes, **Descargar mundo**, y allí **Elegir archivo para abrir**.
 - Descárgalo con frecuencia: borrar los datos del navegador borra también el mundo y sus copias.
@@ -57,6 +58,7 @@ Sigue disponible para Windows y usa el mismo archivo. En GitHub, **Actions**, **
 - `src`: la interfaz. `src/nucleo`: el núcleo ya compilado, porque Vercel no tiene Rust.
 - `src/ficha.ts`: bonos de raza, rasgos y plantilla de Discord. `src/views/Board.tsx`: el tablero de la trama. `src/motion.ts`: entradas y salidas.
 - `src/catalogo.ts`: lee de los documentos los objetos, escaramuzas, réquiems y trabajos. `src/foro.tsx`: publicaciones e hilos.
+- `src/mapa`: el Mapa del Mundo Conocido, traído de `ThatKeeper/DnD-tools`; `host.js` lo une a las fichas de lugar.
 - `src/codice.ts`: convierte los documentos de razas, bestiario y genética en fichas. `src-tauri`: la ventana de escritorio.
 
 Lee [docs/DECISIONES.md](docs/DECISIONES.md) para las interpretaciones de reglas y [docs/DISENO.md](docs/DISENO.md) para la interfaz.

@@ -1,0 +1,348 @@
+<div id="view"><canvas id="cv"></canvas></div>
+<div class="hud" id="tb">
+<button
+id="mnu"
+aria-expanded="false"
+aria-controls="dock"
+aria-label="Herramientas"
+title="Herramientas"
+data-shortcut="togglePanel"
+>
+☰
+</button>
+<button id="zi" aria-label="Acercar" title="Acercar" data-shortcut="zoomIn">+</button
+><button id="zo" aria-label="Alejar" title="Alejar" data-shortcut="zoomOut">−</button
+><button
+id="zr"
+aria-label="Ver todo el mapa"
+title="Ver todo el mapa"
+data-shortcut="fitAll"
+style="font-size: 22px"
+>
+⌂</button
+><span id="pct">100%</span
+><button id="undo" aria-label="Deshacer" title="Deshacer" data-shortcut="undo" disabled>↶</button
+><button id="redo" aria-label="Rehacer" title="Rehacer" data-shortcut="redo" disabled>↷</button
+><button id="helpBtn" aria-label="Atajos de teclado" title="Atajos de teclado" data-shortcut="help">?</button
+><button id="roleBtn" class="role-dm" data-shortcut="toggleDm" aria-label="Modo DM activo. Pulsa para cambiar a modo jugador">Modo DM</button>
+</div>
+<div id="roleBar" role="status" aria-live="polite"></div>
+<div id="roleFrame" aria-hidden="true"></div>
+<div class="hud" id="dock" hidden>
+<div id="tabs" role="tablist" aria-label="Herramientas">
+<button role="tab" data-t="ver">Ver</button
+><button role="tab" data-t="marc">Marcas</button
+><button role="tab" data-t="ruta">Ruta</button
+><button role="tab" data-t="etq" title="Etiquetas del mapa">Etiq.</button
+><button role="tab" data-t="bio">Biomas</button
+><button
+role="tab"
+data-t="cfg"
+aria-label="Rendimiento"
+title="Rendimiento"
+>
+⚙
+</button>
+</div>
+<section data-p="ver">
+<button class="btn" id="mode" style="width: 100%">Ver en color</button>
+<hr />
+<input
+type="search"
+id="q"
+role="combobox"
+aria-autocomplete="list"
+aria-expanded="false"
+aria-controls="sugg"
+data-shortcut="search"
+placeholder="Buscar lugar, marcador o categoría…"
+autocomplete="off"
+aria-label="Buscar lugar"
+/>
+<ul id="sugg" role="listbox" aria-label="Sugerencias" hidden></ul>
+<hr />
+<label><input type="checkbox" data-v="mini" /> Minimapa</label>
+<label
+><input type="checkbox" data-v="scalebar" /> Barra de escala</label
+>
+<label
+><input type="checkbox" data-v="markers" /> Mostrar marcadores</label
+>
+<label
+><input type="checkbox" data-v="hover" /> Bioma bajo el cursor</label
+>
+<label
+><input type="checkbox" data-opt="labels" /> Nombres y
+etiquetas</label
+>
+<button class="btn" id="fs" style="width: 100%; margin-top: 6px">
+Pantalla completa
+</button>
+</section>
+<section data-p="marc" hidden>
+<div class="row">
+<button class="btn" id="tMark" aria-pressed="false" data-shortcut="toolMarker">
+📍 Colocar marcador
+</button>
+</div>
+<p class="small" id="mHelp">
+Pulsa el botón y toca el mapa. Toca un marcador para editarlo.
+</p>
+<h2>Categorías</h2>
+<div class="row">
+<button class="btn" id="catAll">Mostrar todas</button
+><button class="btn" id="catNew">+ Nueva</button>
+</div>
+<div id="catList" aria-label="Categorías"></div>
+<hr />
+<ul id="mList" aria-label="Marcadores"></ul>
+<hr />
+<div class="row">
+<button class="btn" id="exp">Exportar</button
+><label
+class="btn"
+style="display: block; text-align: center; flex: 1; margin: 0"
+>Importar<input
+type="file"
+id="imp"
+accept="application/json,.json"
+hidden
+/></label>
+</div>
+<div class="row">
+<button class="btn" id="expPlayers" title="Archivo para jugadores: sin nada marcado como DM">Exportar para jugadores</button
+><button class="btn" id="expImg">Exportar imagen…</button>
+</div>
+<div class="row">
+<button class="btn" id="mClear">Borrar todos</button>
+</div>
+</section>
+<section data-p="ruta" hidden>
+<div class="row">
+<button class="btn" id="tRoute" aria-pressed="false" data-shortcut="toolRoute">
+🧭 Trazar ruta
+</button>
+</div>
+<p class="small" id="rSum">Añade al menos dos puntos.</p>
+<ul id="rList" aria-label="Puntos de la ruta"></ul>
+<div class="row">
+<button class="btn" id="rUndo">Quitar último</button
+><button class="btn" id="rRev">Invertir</button
+><button class="btn" id="rClear">Borrar</button>
+</div>
+<hr />
+<div class="row">
+<span>1 unidad =</span
+><input
+type="number"
+id="scale"
+min="0.001"
+step="any"
+aria-label="Escala"
+/><select id="unit" aria-label="Unidad" style="width: auto">
+<option>leguas</option>
+<option>km</option>
+<option>millas</option>
+</select>
+</div>
+</section>
+<section data-p="etq" hidden>
+<div class="row">
+<button class="btn" id="tLabels" aria-pressed="false" data-shortcut="toolLabels">
+✎ Editar etiquetas
+</button>
+</div>
+<p class="small" id="lHelp">
+Toca una etiqueta para editarla y arrástrala para moverla. Toca un hueco del mapa para crear una nueva.
+</p>
+<div class="row">
+<button class="btn" id="lRestore">Restaurar originales</button>
+</div>
+</section>
+<section data-p="bio" hidden>
+<p class="small">
+Toca un bioma para resaltarlo en el mapa; vuelve a tocarlo para
+quitarlo.
+</p>
+<div id="bList"></div>
+</section>
+<section data-p="cfg" id="cfg" hidden>
+<h2>Rendimiento</h2>
+<div class="seg" id="qSeg" role="radiogroup" aria-label="Calidad">
+<button role="radio" data-q="auto">Auto</button
+><button role="radio" data-q="alta">Alta</button
+><button role="radio" data-q="media">Media</button
+><button role="radio" data-q="baja">Baja</button>
+</div>
+<p class="small" id="qDesc"></p>
+<hr />
+<label
+><input type="checkbox" data-opt="details" /> Detalles del terreno
+(capas)</label
+>
+<label
+><input type="checkbox" data-opt="paper" /> Textura de papel</label
+>
+<label><input type="checkbox" data-opt="fx" /> Sombras y manchas</label>
+<label
+><input type="checkbox" data-opt="smooth" /> Movimiento suave</label
+>
+<hr />
+<label
+><input type="checkbox" data-opt="preload" /> Precargar el mapa al
+abrir</label
+>
+<label
+><input type="checkbox" data-opt="premax" /> Precarga máxima (usa más
+memoria)</label
+>
+<hr />
+<label
+><input type="checkbox" data-opt="stats" /> Mostrar rendimiento</label
+>
+<hr />
+<h2>Modo DM y PIN</h2>
+<p class="small" id="roleDesc"></p>
+<div class="row">
+<button class="btn" id="roleToggle">Cambiar de modo</button>
+</div>
+<div class="row">
+<button class="btn" id="pinSet">Poner PIN</button
+><button class="btn" id="pinRemove" hidden>Quitar PIN</button>
+</div>
+<p class="small warn" id="pinInfo"></p>
+</section>
+</div>
+<div class="hud" id="chip" hidden>
+<span id="chipTxt"></span><button id="chipOk">Listo</button>
+</div>
+<div class="hud" id="pop" hidden role="dialog" aria-label="Editar marcador">
+<input
+id="pName"
+list="pNames"
+maxlength="40"
+placeholder="Nombre"
+autocomplete="off"
+aria-label="Nombre del marcador"
+/>
+<datalist id="pNames"></datalist>
+<div class="row2">
+<select id="pCat" aria-label="Categoría"></select>
+<select id="pVis" aria-label="Visibilidad"></select>
+</div>
+<input type="search" id="pIconQ" placeholder="Buscar icono…" aria-label="Buscar icono" />
+<div id="pIcons" class="icons" role="listbox" aria-label="Iconos"></div>
+<textarea
+id="pNote"
+rows="2"
+maxlength="200"
+placeholder="Nota (opcional)"
+aria-label="Nota"
+></textarea>
+<textarea
+id="pNoteDm"
+rows="2"
+maxlength="500"
+placeholder="Nota privada del DM (nunca se comparte)"
+aria-label="Nota privada del DM"
+hidden
+></textarea>
+<p class="small" id="pLock" hidden>Compartido por el DM: solo lectura.</p>
+<div class="row">
+<button id="pGo">Centrar</button><button id="pDel">Borrar</button
+><button id="pOk">Listo</button>
+</div>
+</div>
+<div class="hud" id="cpop" hidden role="dialog" aria-label="Editar categoría">
+<input id="cName" maxlength="30" placeholder="Nombre" aria-label="Nombre de la categoría" />
+<label class="rng">Color <input type="color" id="cColor" aria-label="Color" /></label>
+<input type="search" id="cIconQ" placeholder="Buscar icono…" aria-label="Buscar icono" />
+<div id="cIcons" class="icons" role="listbox" aria-label="Iconos"></div>
+<div class="row">
+<button id="cDel">Borrar</button><button id="cOk">Listo</button>
+</div>
+</div>
+<div class="hud" id="lpop" hidden role="dialog" aria-label="Editar etiqueta">
+<input id="lText" maxlength="60" placeholder="Texto" aria-label="Texto de la etiqueta" />
+<select id="lStyle" aria-label="Estilo"></select>
+<select id="lVis" aria-label="Visibilidad" hidden></select>
+<p class="small" id="lLock" hidden>Compartida por el DM: solo lectura.</p>
+<label class="rng">Tamaño <input type="range" id="lSize" min="0.4" max="3" step="0.05" /></label>
+<label class="rng">Giro <input type="range" id="lRot" min="-180" max="180" step="1" /></label>
+<div class="row">
+<button id="lReset">Restaurar</button><button id="lDel">Borrar</button
+><button id="lOk">Listo</button>
+</div>
+</div>
+<div class="hud" id="pind" hidden role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+<h2 id="pinTitle">PIN del DM</h2>
+<p class="small warn" id="pinWarn"></p>
+<input type="password" id="pinCur" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN actual" aria-label="PIN actual" />
+<input type="password" id="pinNew" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN nuevo (4 a 8 cifras)" aria-label="PIN nuevo" />
+<input type="password" id="pinRep" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Repite el PIN nuevo" aria-label="Repite el PIN nuevo" />
+<p class="small" id="pinMsg" role="alert"></p>
+<div class="row"><button id="pinCancel">Cancelar</button><button id="pinOk">Aceptar</button></div>
+</div>
+<div class="hud" id="sharedd" hidden role="dialog" aria-modal="true" aria-label="Exportar para jugadores">
+<h2>Exportar para jugadores</h2>
+<div id="sharedSummary"></div>
+<div class="row"><button id="shCancel">Cancelar</button><button id="shOk">Exportar</button></div>
+</div>
+<div class="hud" id="expd" hidden role="dialog" aria-modal="true" aria-label="Exportar imagen">
+<h2>Exportar imagen</h2>
+<fieldset>
+<legend>Qué exportar</legend>
+<label><input type="radio" name="eScope" value="full" checked /> Mapa completo</label>
+<label><input type="radio" name="eScope" value="view" /> Vista actual</label>
+</fieldset>
+<fieldset>
+<legend>Resolución</legend>
+<label><input type="radio" name="eFactor" value="1" /> 1x</label>
+<label><input type="radio" name="eFactor" value="2" checked /> 2x</label>
+<label><input type="radio" name="eFactor" value="4" /> 4x</label>
+</fieldset>
+<p class="small" id="eSize" role="status"></p>
+<fieldset>
+<legend>Incluir</legend>
+<label><input type="checkbox" id="eMarkers" checked /> Marcadores</label>
+<label><input type="checkbox" id="eRoute" checked /> Ruta</label>
+<label><input type="checkbox" id="eLabels" checked /> Etiquetas</label>
+<label><input type="checkbox" id="eGrid" /> Cuadrícula</label>
+<label><input type="checkbox" id="eFog" disabled /> Niebla (llegará con la Fase 3)</label>
+<label><input type="checkbox" id="eLegend" checked /> Leyenda</label>
+<label><input type="checkbox" id="eScalebar" checked /> Barra de escala</label>
+</fieldset>
+<fieldset id="eVersionBox">
+<legend>Versión</legend>
+<label><input type="radio" name="eVer" value="completa" checked /> Completa (con lo del DM)</label>
+<label><input type="radio" name="eVer" value="jugadores" /> Vista de jugadores</label>
+</fieldset>
+<fieldset>
+<legend>Formato</legend>
+<label><input type="radio" name="eFormat" value="png" checked /> PNG</label>
+<label><input type="radio" name="eFormat" value="pdf" /> PDF</label>
+</fieldset>
+<progress id="eProg" max="1" value="0" hidden></progress>
+<p class="small" id="eMsg" role="status"></p>
+<div class="row"><button id="eCancel">Cerrar</button><button id="eGo">Exportar</button></div>
+</div>
+<div class="hud" id="helpd" hidden role="dialog" aria-label="Atajos de teclado">
+<h2>Atajos de teclado</h2>
+<div id="helpList"></div>
+<p class="small" id="helpMsg">Pulsa «Cambiar» y luego la combinación nueva (Esc cancela).</p>
+<div class="row">
+<button id="helpReset">Restaurar</button><button id="helpOk">Cerrar</button>
+</div>
+</div>
+<div class="hud" id="tip" hidden></div>
+<canvas class="hud" id="mini" hidden aria-label="Minimapa"></canvas>
+<div class="hud" id="stats" hidden></div>
+<div class="hud" id="toast" hidden></div>
+<div class="hud" id="hint">Rueda para acercar · arrastra para moverte</div>
+<div id="load">
+<div>
+<div id="loadTxt">Dibujando el mapa…</div>
+<div id="bar"><i></i></div>
+<button id="skip" hidden>Entrar ya</button>
+</div>
+</div>

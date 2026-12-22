@@ -33,6 +33,7 @@
 - **D-26** (autor) Los dados iguales se juntan (1d5+3+1d5 se escribe y se tira como 2d5+3) y las pasivas de clase que siempre se aplican entran en el dado: Guerrero, Vanguardia y Dominio Arcano (Arconte T4). Se leen del texto de la clase. Las que dependen de la situación se listan, no se suman.
 - **D-27** (autor) La Constitución que da lo puesto no suma vida, solo defensa; sí la suman la base, raza, clases y genética, y los efectos que dicen «vida máxima». La calidad de una pieza importada puede ir a la estadística que se elija.
 - **D-28** (autor) El laboratorio enfrenta dos bandos de personajes y criaturas, hasta 16 en total. Cada criatura pelea en autocacería (1d2 al empezar su turno: 1, su ataque físico; 2, Arcano; las habilidades, en cuanto le sirven) o en modo normal, eligiendo lo que más le conviene. Los personajes siempre eligen lo más estratégico. Las habilidades se leen de su texto; cada una enseña lo que se entendió y se puede quitar.
+- **D-29** (autor) El Mapa del Mundo Conocido de `ThatKeeper/DnD-tools` vive dentro de la aplicación (`src/mapa`), sin su rastreador de combate. Cada nombre del mapa es un lugar con ficha: nombre, sitio y tipo son los mismos en los dos lados. Las tres notas al margen («¡No navegar!» y compañía) no son lugares. Los nombres entran como canon por ser del autor, sin resumen: el mapa no dice nada más de ellos. Marcadores, rutas y etiquetas se guardan con el mundo y van en sus copias.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -62,4 +63,4 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Carnífice (segundo objetivo), Sísmico (área), Temporal, Ácido y el crítico Radiante aparecen como nota en el registro.
 
 ## Aplazado
-Economía, civilizaciones, colaboración, mapas avanzados, grafo, campañas y cifrado del archivo.
+Economía, civilizaciones, colaboración, grafo, campañas y cifrado del archivo.
