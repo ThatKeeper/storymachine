@@ -1,0 +1,15 @@
+[package]
+name = "storymachine"
+version = "0.1.0"
+description = "Estudio narrativo y mesa de rol para Arkenadia"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sm-core = { path = "../crates/core" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"

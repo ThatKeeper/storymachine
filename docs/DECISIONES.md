@@ -1,0 +1,29 @@
+# Decisiones
+
+## Del autor
+- **D-01** Las reglas y el lore se conservan literalmente. Las contradicciones se guardan como pendientes, sin elegir una versión.
+- **D-02** Lo que se importa entra como borrador o como propuesta; nada es canon hasta que el autor lo decide.
+- **D-03** Bestiario, razas, hechizos, maldiciones, reliquias, pactos, descanso y alquimia aparecen en «Próximamente».
+- **D-07** «Acción Mayor» y «Acción Regular» son la misma.
+- **D-09** El Tier 8 de Guerrero es Campeón del Acero (35 de Fuerza).
+- **D-10** Los textos para Discord se reparten en 2.000 caracteres y es el autor quien marca la aprobación del staff.
+
+## Técnicas
+- **D-04** Un archivo SQLite es un mundo. Cada cambio se registra y se puede deshacer.
+- **D-05** La aplicación calcula y Claude solo redacta. Claude nunca escribe en el mundo: propone.
+- **D-06** Las fichas y documentos marcados como privados no se envían a Claude.
+- **D-08** Los avisos (requisitos, continuidad, puntos de más) informan, no bloquean.
+
+## Interpretaciones de reglas
+Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
+- El tope de 50 se aplica a la estadística base, no a los bonos.
+- Los requisitos de clase se comparan con la estadística base; los desafíos usan el total.
+- La defensa máxima suma 1d de Fuerza y no se acumula.
+- El laboratorio solo ataca y defiende: sin movimiento, esquives ni habilidades de clase.
+
+## Sin automatizar
+- Las habilidades de clase se muestran, pero sus efectos se aplican a mano.
+- Carnífice (segundo objetivo), Sísmico (área), Temporal, Ácido y el crítico Radiante aparecen como nota en el registro.
+
+## Aplazado
+Economía, civilizaciones, colaboración, mapas avanzados, grafo, campañas y cifrado del archivo.

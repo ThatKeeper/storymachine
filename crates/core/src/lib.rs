@@ -1,0 +1,266 @@
+//! Núcleo de STORYMACHINE: todo el dominio, sin depender de la ventana ni de la IA.
+pub mod ai;
+pub mod backup;
+pub mod canon;
+pub mod combat;
+pub mod dice;
+pub mod docs;
+pub mod rules;
+pub mod store;
+pub mod text;
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::{path::{Path, PathBuf}, sync::{Mutex, MutexGuard}};
+use store::Op;
+
+pub const DB: &str = "mundo.arkenadia";
+
+/// Error con un mensaje pensado para la persona que usa la aplicación.
+#[derive(Debug)]
+pub struct Error(pub String);
+pub type Res<T> = Result<T, Error>;
+pub fn err<T>(m: impl Into<String>) -> Res<T> { Err(Error(m.into())) }
+impl From<&str> for Error { fn from(s: &str) -> Self { Error(s.into()) } }
+impl From<String> for Error { fn from(s: String) -> Self { Error(s) } }
+impl From<serde_json::Error> for Error { fn from(e: serde_json::Error) -> Self { Error(format!("Datos no válidos: {e}")) } }
+impl From<std::io::Error> for Error { fn from(e: std::io::Error) -> Self { Error(format!("Error al leer o escribir en el disco: {e}")) } }
+impl From<regex::Error> for Error { fn from(e: regex::Error) -> Self { Error(e.to_string()) } }
+impl From<std::num::ParseIntError> for Error { fn from(e: std::num::ParseIntError) -> Self { Error(e.to_string()) } }
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        let m = e.to_string();
+        Error(if m.contains("UNIQUE") { "Ya existe un elemento igual.".into() }
+            else if m.contains("CHECK") { "Algún valor está fuera de lo permitido.".into() }
+            else if m.contains("FOREIGN KEY") { "Se hace referencia a algo que ya no existe.".into() }
+            else if m.contains("NOT NULL") { "Falta un dato obligatorio.".into() }
+            else { format!("Error de la base de datos: {m}") })
+    }
+}
+
+pub struct App { pub dir: PathBuf, conn: Mutex<Connection> }
+
+fn s<'a>(a: &'a Value, k: &str) -> Res<&'a str> { a[k].as_str().ok_or_else(|| Error(format!("Falta «{k}»."))) }
+
+impl App {
+    /// Abre (o crea) el mundo guardado en `dir`.
+    pub fn open(dir: &Path) -> Res<Self> {
+        std::fs::create_dir_all(dir)?;
+        let mut conn = store::open(&dir.join(DB))?;
+        docs::seed(&mut conn)?;
+        let app = App { dir: dir.into(), conn: Mutex::new(conn) };
+        backup::daily(&app)?;
+        Ok(app)
+    }
+    pub fn lock(&self) -> MutexGuard<'_, Connection> { self.conn.lock().unwrap_or_else(|p| p.into_inner()) }
+
+    /// Punto de entrada único para la ventana de escritorio y las pruebas.
+    pub fn call(&self, cmd: &str, a: &Value) -> Res<Value> {
+        match cmd {
+            "ai.run" => return ai::run(self, a),
+            "backup.restore" => return Ok(json!(backup::restore(self, s(a, "name")?)?)),
+            "backup.list" => return Ok(json!(backup::list(self)?)),
+            "export" => return Ok(json!(backup::export(self)?)),
+            _ => {}
+        }
+        let mut c = self.lock();
+        let branch = a["branch"].as_str().unwrap_or("principal");
+        Ok(match cmd {
+            "backup.create" => json!(backup::create(self, &c, "manual")?),
+            "list" => json!(store::list(&c, s(a, "table")?, &a["where"], a["order"].as_str())?),
+            "get" => { let t = s(a, "table")?; if t == "meta" || t == "audit" { return err("Tabla no permitida."); } store::must(&c, t, s(a, "id")?)? }
+            "save" => {
+                let t = s(a, "table")?;
+                if !store::EDITABLE.contains(&t) { return err("Tabla no permitida."); }
+                validate(&c, t, &a["row"])?;
+                let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Cambio"))?;
+                let id = op.put(t, a["row"].clone())?;
+                op.commit()?;
+                if a["coalesce"] == true { store::coalesce(&c, t, &id)?; }
+                store::must(&c, t, &id)?
+            }
+            "delete" => {
+                let (t, id) = (s(a, "table")?, s(a, "id")?);
+                if !store::EDITABLE.contains(&t) && t != "encounters" { return err("Tabla no permitida."); }
+                if t == "branches" && id == "principal" { return err("La línea principal no se puede borrar."); }
+                let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Borrado"))?;
+                op.del(t, id)?;
+                op.commit()?;
+                Value::Null
+            }
+            "undo" => json!(store::undo(&mut c, a["op_id"].as_str())?),
+            "history" => json!(store::history(&c, a["limit"].as_i64().unwrap_or(100))?),
+            "history.detail" => json!(store::query(&c, "SELECT tbl,row_id,before_json,after_json FROM audit WHERE op_id=?1 ORDER BY seq LIMIT 200", &[s(a, "op_id")?.to_string().into()])?),
+            "search" => json!(canon::search(&c, s(a, "q")?, 40)?),
+            "home" => home(&c)?,
+            "calendar" => json!({"year": canon::YEAR, "months": canon::MONTHS.map(|(n, e, b)| json!({"name": n, "season": e, "biday": b}))}),
+            "import" => {
+                let op = Op::begin(&mut c, "Importar documentos")?;
+                let mut out = vec![];
+                for f in a["files"].as_array().ok_or("Falta «files».")? {
+                    let (p, st) = (s(f, "path")?, docs::import(&op, &format!("Importados/{}", s(f, "path")?), s(f, "content")?)?.1);
+                    out.push(json!({"path": p, "state": st}));
+                }
+                op.commit()?;
+                json!(out)
+            }
+            "documents" => json!(store::query(&c, "SELECT id,title,path,doc_type,status,private,version,length(content) AS size FROM documents ORDER BY path", &[])?),
+            "proposal.accept" => {
+                let op = Op::begin(&mut c, "Aceptar propuesta")?;
+                let mut out = vec![];
+                for id in a["ids"].as_array().ok_or("Falta «ids».")? { out.push(canon::accept(&op, id.as_str().unwrap_or(""), s(a, "status")?, a.get("payload"))?); }
+                op.commit()?;
+                json!(out)
+            }
+            "proposal.reject" => {
+                let op = Op::begin(&mut c, "Descartar propuesta")?;
+                for id in a["ids"].as_array().ok_or("Falta «ids».")? {
+                    if store::must(op.conn(), "proposals", id.as_str().unwrap_or(""))?["state"] != "pendiente" { return err("Esta propuesta ya se revisó."); }
+                    op.put("proposals", json!({"id": id, "state": "rechazada"}))?;
+                }
+                op.commit()?;
+                Value::Null
+            }
+            "knowledge.can_know" => canon::can_know(&c, s(a, "character_id")?, s(a, "fact_id")?, a["day"].as_i64(), branch)?,
+            "knowledge.all" => json!(canon::known_facts(&c, s(a, "character_id")?, a["day"].as_i64(), branch)?),
+            "timeline" => {
+                let rows = store::query(&c, "SELECT e.*, l.name AS location, (SELECT group_concat(x.name, ', ') FROM event_participants p JOIN entities x ON x.id=p.entity_id WHERE p.event_id=e.id) AS people FROM events e LEFT JOIN entities l ON l.id=e.location_id ORDER BY e.day IS NOT NULL, coalesce(e.day, e.sort_key), e.sort_key, e.title", &[])?;
+                json!(canon::visible(&c, rows, branch, None)?)
+            }
+            "scene.check" => json!(canon::check_scene(&c, s(a, "id")?)?),
+            "rules.get" => store::must(&c, "rulesets", rules::ID)?,
+            "rules.save" => { let op = Op::begin(&mut c, "Cambiar reglas")?; rules::save(&op, &a["definition"])?; op.commit()?; Value::Null }
+            "sheet.create" => { let op = Op::begin(&mut c, "Crear ficha")?; let id = rules::new_sheet(&op, s(a, "character_id")?)?; op.commit()?; json!(id) }
+            "sheet.view" => rules::sheet(&c, s(a, "id")?)?,
+            "roll" => roll(&mut c, a)?,
+            "challenge" => challenge(&mut c, a)?,
+            "combat.create" => {
+                let title = s(a, "title")?.trim();
+                if title.is_empty() { return err("Ponle un nombre al encuentro."); }
+                let st = combat::Combat::new(dice::Rng::from_entropy().0);
+                let op = Op::begin(&mut c, "Crear encuentro")?;
+                let id = op.put("encounters", json!({"title": title, "state_json": serde_json::to_value(st)?}))?;
+                op.commit()?;
+                store::must(&c, "encounters", &id)?
+            }
+            "combat.do" => {
+                let id = s(a, "id")?;
+                let r = rules::current(&c)?;
+                let mut st: combat::Combat = serde_json::from_value(store::must(&c, "encounters", id)?["state_json"].clone())?;
+                match s(a, "do")? {
+                    "add" => st.add(serde_json::from_value(a["fighter"].clone())?)?,
+                    "add_sheet" => {
+                        let v = rules::sheet(&c, s(a, "sheet_id")?)?;
+                        let e = store::must(&c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
+                        let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
+                        st.add(combat::Fighter { name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
+                            stats: serde_json::from_value(v["total"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
+                            absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() })?;
+                    }
+                    "start" => st.start()?,
+                    "act" => st.act(&a["args"], &r)?,
+                    "adjust" => st.adjust(&a["args"], &r)?,
+                    _ => return err("Orden desconocida."),
+                }
+                let op = Op::begin(&mut c, "Combate")?;
+                op.put("encounters", json!({"id": id, "state_json": serde_json::to_value(st)?}))?;
+                op.commit()?;
+                store::must(&c, "encounters", id)?
+            }
+            "lab.duel" => {
+                let r = rules::current(&c)?;
+                drop(c); // la simulación no bloquea la base de datos
+                let (x, y): (combat::Fighter, combat::Fighter) = (serde_json::from_value(a["a"]["fighter"].clone())?, serde_json::from_value(a["b"]["fighter"].clone())?);
+                let seed = a["seed"].as_str().and_then(|x| x.parse().ok()).unwrap_or_else(|| dice::Rng::from_entropy().0);
+                combat::duel(&x, &y, [s(&a["a"], "damage")?, s(&a["b"], "damage")?], [s(&a["a"], "stat")?, s(&a["b"], "stat")?], a["runs"].as_u64().unwrap_or(1000) as usize, seed, &r)?
+            }
+            "discord.split" => json!(text::split_message(s(a, "text")?, 2000)),
+            "discord.save" => discord_save(&mut c, a)?,
+            "ai.status" => ai::status(&c)?,
+            "ai.settings" => { ai::save_settings(&c, &a["settings"])?; ai::status(&c)? }
+            "ai.preview" => json!(ai::build(&c, a)?),
+            "prefs.get" => store::meta_get(&c, "preferencias")?.unwrap_or(json!({})),
+            "prefs.set" => { store::meta_set(&c, "preferencias", &a["value"])?; Value::Null }
+            "diagnostics" => json!({"version": env!("CARGO_PKG_VERSION"), "schema": store::user_version(&c)?, "folder": self.dir, "integrity": c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?}),
+            _ => return err(format!("Orden desconocida: {cmd}")),
+        })
+    }
+}
+
+/// Comprobaciones que la base de datos no puede expresar.
+fn validate(c: &Connection, t: &str, row: &Value) -> Res<()> {
+    let key = match t { "entities" | "branches" | "classes" => "name", "facts" => "statement", "memories" => "summary", "events" | "stories" | "chapters" | "scenes" | "discord_posts" => "title", _ => "" };
+    if !key.is_empty() && row.get(key).is_some_and(|v| v.as_str().is_none_or(|x| x.trim().is_empty())) { return err("Escribe un nombre o un texto antes de guardar."); }
+    if t == "documents" && ["content", "hash", "path"].iter().any(|k| row.get(k).is_some()) { return err("El documento original no se modifica desde aquí."); }
+    if t == "branches" {
+        let (id, mut p) = (row["id"].as_str().unwrap_or(""), row["parent_id"].as_str().map(String::from));
+        if row.get("parent_id").is_some() && id == "principal" && p.is_some() { return err("La línea principal no puede depender de otra."); }
+        while let Some(x) = p { if x == id { return err("Una línea temporal no puede depender de sí misma."); } p = store::must(c, "branches", &x)?["parent_id"].as_str().map(String::from); }
+    }
+    Ok(())
+}
+
+fn home(c: &Connection) -> Res<Value> {
+    let n = |sql: &str| -> Res<i64> { Ok(c.query_row(sql, [], |r| r.get(0))?) };
+    Ok(json!({
+        "proposals": n("SELECT count(*) FROM proposals WHERE state='pendiente'")?,
+        "contradictions": n("SELECT count(*) FROM contradictions WHERE state='pendiente'")?,
+        "documents": n("SELECT count(*) FROM documents")?,
+        "entities": n("SELECT count(*) FROM entities WHERE status<>'descartado'")?,
+        "discord": n("SELECT count(*) FROM discord_parts WHERE state='enviado'")?,
+        "scenes": store::query(c, "SELECT s.id,s.title,s.updated_at,substr(s.content,-420) AS tail,length(s.content) AS size,t.title AS story FROM scenes s JOIN chapters h ON h.id=s.chapter_id JOIN stories t ON t.id=h.story_id ORDER BY s.updated_at DESC LIMIT 4", &[])?,
+        "encounters": store::query(c, "SELECT id,title,updated_at FROM encounters WHERE status='activo' ORDER BY updated_at DESC LIMIT 4", &[])?,
+        "characters": store::query(c, "SELECT id,name,summary,status FROM entities WHERE kind='personaje' AND status<>'descartado' ORDER BY updated_at DESC LIMIT 6", &[])?,
+        "events": store::query(c, "SELECT id,title,day,status FROM events WHERE day IS NOT NULL AND status<>'descartado' AND branch_id='principal' ORDER BY day", &[])?,
+    }))
+}
+
+fn sheet_stats(c: &Connection, a: &Value) -> Res<Value> {
+    match a["sheet_id"].as_str().filter(|x| !x.is_empty()) { Some(id) => Ok(rules::sheet(c, id)?["total"].clone()), None => Ok(a["stats"].clone()) }
+}
+fn save_roll(c: &mut Connection, label: &str, expr: &str, seed: u64, res: Value) -> Res<Value> {
+    let op = Op::begin(c, "Tirada")?;
+    let id = op.put("rolls", json!({"label": label, "expression": expr, "seed": seed.to_string(), "result_json": res, "total": res["total"]}))?;
+    // Las tiradas son un registro: no se deshacen.
+    op.conn().execute("DELETE FROM audit WHERE op_id=?1", [&op.id])?;
+    op.commit()?;
+    store::must(c, "rolls", &id)
+}
+fn roll(c: &mut Connection, a: &Value) -> Res<Value> {
+    let st = sheet_stats(c, a)?;
+    let e = s(a, "expression")?;
+    let mut rng = a["seed"].as_str().and_then(|x| x.parse().ok()).map(dice::Rng).unwrap_or_else(dice::Rng::from_entropy);
+    let seed = rng.0;
+    let r = dice::roll(e, &|x| st[x].as_i64(), &mut rng)?;
+    save_roll(c, a["label"].as_str().unwrap_or(""), e, seed, r)
+}
+fn challenge(c: &mut Connection, a: &Value) -> Res<Value> {
+    let st = sheet_stats(c, a)?;
+    let k = s(a, "stat")?;
+    let rules = rules::current(c)?;
+    let mut rng = dice::Rng::from_entropy();
+    let seed = rng.0;
+    let r = dice::challenge(st[k].as_i64().unwrap_or(0), a["dc"].as_i64().unwrap_or(10), a["mode"].as_i64().unwrap_or(0), &rules, &mut rng);
+    save_roll(c, a["label"].as_str().unwrap_or(""), &format!("Desafío de {k}"), seed, r)
+}
+
+/// Guarda un mensaje largo y lo reparte en trozos de 2.000 caracteres.
+/// Los trozos que no cambian conservan su estado de aprobación.
+fn discord_save(c: &mut Connection, a: &Value) -> Res<Value> {
+    let text_ = s(a, "content")?;
+    let title = s(a, "title")?;
+    if title.trim().is_empty() || text_.trim().is_empty() { return err("Escribe un título y un texto."); }
+    let op = Op::begin(c, "Guardar mensaje de Discord")?;
+    let mut row = json!({"title": title, "content": text_});
+    for k in ["id", "scene_id", "ai_assisted"] { if !a[k].is_null() { row[k] = a[k].clone(); } }
+    let id = op.put("discord_posts", row)?;
+    let mut old = store::list(op.conn(), "discord_parts", &json!({"post_id": id}), Some("ordinal"))?;
+    for (i, t) in text::split_message(text_, 2000).into_iter().enumerate() {
+        let mut p = json!({"post_id": id, "ordinal": i, "content": t});
+        if let Some(k) = old.iter().position(|o| o["content"] == p["content"]) { p["id"] = old.remove(k)["id"].clone(); }
+        op.put("discord_parts", p)?;
+    }
+    for o in old { op.del("discord_parts", o["id"].as_str().unwrap())?; }
+    op.commit()?;
+    store::must(c, "discord_posts", &id)
+}

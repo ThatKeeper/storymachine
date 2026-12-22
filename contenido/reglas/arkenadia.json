@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "nombre": "Arkenadia",
+  "personaje": {
+    "stat_inicial": 5, "stat_maximo": 50, "maximo_incluye_bonos": false,
+    "puntos_por_nivel": 6, "nivel_maximo": 20, "vida_por_constitucion": 5,
+    "niveles_por_clase_principal": 5,
+    "experiencia": [0,150,450,950,1700,2750,4150,5950,8200,11000,14450,18650,23750,29850,37150,45850,56150,68350,82800,100000,150000]
+  },
+  "desafio": {
+    "dado": 20, "puntos_por_modificador": 10,
+    "dificultades": {"Trivial": 2, "Fácil": 5, "Normal": 10, "Difícil": 15, "Legendaria": 20},
+    "habilidades": {
+      "Fuerza": ["Atletismo","Marcialidad","Presencia","Vigor"],
+      "Inteligencia": ["Picardía","Investigación","Callejeo","Inquisitivismo"],
+      "Destreza": ["Percepción","Supervivencia","Agilidad","Precisión"],
+      "Carisma": ["Interpretación","Cultura","Persuasión","Voluntad"],
+      "Arcano": ["Arcanismo","Esoterismo","Psique","Espiritualidad"],
+      "Constitución": ["Esfuerzo","Adaptación","Desplome","Trauma"]
+    }
+  },
+  "combate": {
+    "limite_metros": 5,
+    "critico_fraccion": 0.75, "critico_bono_pct": 25,
+    "rangos": {"Fuerza": [0,1], "Inteligencia": [0,1], "Constitución": [0,1], "Arcano": [0,2], "Carisma": [0,2], "Destreza": [1,4]},
+    "larga_distancia": {"stat": "Destreza", "desde": 5, "dificultad": 15},
+    "ataque_con_constitucion": false,
+    "cd": {"sacrificio": 3, "defensa_absoluta": 3, "esquivar": 1, "acercar": 2, "alejar": 3, "escapar": 3, "consumir": 1},
+    "esquive": [
+      {"hasta": 1, "dano_pct": 150}, {"hasta": 5, "dano_pct": 75}, {"hasta": 10, "dano_pct": 50}, {"hasta": 14, "dano_pct": 25}, {"hasta": 99, "dano_pct": 0}
+    ],
+    "escapar": {"2": 20, "3": 15, "4": 10, "5": 10},
+    "caido": {"turnos": 2, "fraccion_cura": 3},
+    "sobrearmadura_contundente_pct": 25
+  },
+  "tipos_de_dano": {
+    "Normal": {},
+    "Cortante": {"critico_bono_pct": 50},
+    "Carnífice": {"nota": "Puede alcanzar a dos objetivos con el mismo dado: resuelve el segundo a mano."},
+    "Tóxico": {"efecto": {"nombre": "Envenenado", "turnos": 3, "vida_pct": 5, "cada": 5}},
+    "Eléctrico": {"efecto_critico": {"nombre": "Paralizado", "turnos": 1, "sin_atacar": true, "cada": 4}},
+    "Gélido": {"efecto_critico": {"nombre": "Inmovilizado", "turnos": 1, "sin_menor": true, "cada": 3}},
+    "Anómalo": {"multiplica_vs_anomalo": 2},
+    "Debilitante": {"efecto": {"nombre": "Debilitado", "turnos": 2, "stat_pct": 25, "elige_stat": true, "cada": 0}},
+    "Contundente": {"ignora_const_pct": 25, "efecto_critico": {"nombre": "Aturdido", "turnos": 1, "sin_menor": true, "cada": 3}},
+    "Perforante": {"ignora_const_pct": 25, "distancia_minima": 2, "efecto_critico": {"nombre": "Atravesado", "turnos": 1, "sin_regular": true, "cada": 5}},
+    "Sísmico": {"efecto": {"nombre": "Desequilibrado", "turnos": 3, "sin_alejar": true, "cada": 5}, "nota": "Afecta a todos los enemigos a menos de 3 metros."},
+    "Psíquico": {"ignora_fijos": true, "efecto_critico": {"nombre": "Desorientado", "turnos": 2, "sin_alejar": true, "sin_consumir": true, "sin_escapar": true, "cada": 7}},
+    "Sagrado": {"ignora_fijos": true, "ignora_dados_extra": true, "solo_anomalo": true},
+    "Corrupto": {"efecto": {"nombre": "Corrompido", "turnos": 2, "stat_pct": 25, "cada": 6}},
+    "Verdadero": {"ignora_defensa": true, "sin_critico": true},
+    "Temporal": {"nota": "El objetivo actúa al final del orden en la siguiente ronda: ajústalo a mano."},
+    "Sangrado": {"efecto": {"nombre": "Sangrando", "turnos": 2, "vida_pct": 5, "defensa_pct": 25, "cada": 5}},
+    "Radiante": {"efecto": {"nombre": "Cegado", "turnos": 2, "ciego": true, "cada": 6}, "nota": "Si es crítico, el próximo ataque contra el objetivo cegado cuenta como Sacrificio."},
+    "Ácido": {"nota": "La mitad del daño no puede curarse hasta la próxima ronda."}
+  }
+}

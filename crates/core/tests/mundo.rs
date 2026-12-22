@@ -1,0 +1,316 @@
+//! Pruebas de integración sobre el mundo real de Arkenadia y sus documentos.
+use serde_json::{json, Value};
+use sm_core::{dice::Rng, App};
+use std::sync::LazyLock;
+
+/// La carga inicial se hace una vez; cada prueba trabaja sobre su propia copia.
+static SEED: LazyLock<tempfile::TempDir> = LazyLock::new(|| { let d = tempfile::tempdir().unwrap(); drop(App::open(d.path()).unwrap()); d });
+struct T { app: App, _d: tempfile::TempDir }
+impl T {
+    fn new() -> Self {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::copy(SEED.path().join(sm_core::DB), d.path().join(sm_core::DB)).unwrap();
+        T { app: App::open(d.path()).unwrap(), _d: d }
+    }
+    fn ok(&self, c: &str, a: Value) -> Value { self.app.call(c, &a).unwrap_or_else(|e| panic!("{c}: {}", e.0)) }
+    fn no(&self, c: &str, a: Value) -> String { match self.app.call(c, &a) { Err(e) => e.0, Ok(v) => panic!("{c} debía fallar: {v}") } }
+    fn save(&self, t: &str, r: Value) -> String { self.ok("save", json!({"table": t, "row": r}))["id"].as_str().unwrap().into() }
+    fn list(&self, t: &str, w: Value) -> Vec<Value> { self.ok("list", json!({"table": t, "where": w})).as_array().unwrap().clone() }
+    fn person(&self, n: &str) -> String { self.save("entities", json!({"kind": "personaje", "name": n})) }
+}
+
+#[test]
+fn carga_inicial_fiel_a_los_documentos() {
+    let t = T::new();
+    let docs = t.list("documents", json!({}));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contenido/documentos");
+    assert_eq!(docs.len(), 22);
+    for d in &docs {
+        assert_eq!(d["status"], "borrador");
+        assert_eq!(d["content"].as_str().unwrap(), std::fs::read_to_string(root.join(d["path"].as_str().unwrap())).unwrap());
+    }
+    // Nada entra en el mundo sin aprobación.
+    assert!(t.list("entities", json!({})).is_empty() && t.list("events", json!({})).is_empty());
+    assert_eq!(t.list("contradictions", json!({"state": "pendiente"})).len(), 18);
+    let classes = t.list("classes", json!({}));
+    for c in &classes {
+        let tiers = t.list("class_tiers", json!({"class_id": c["id"]}));
+        let mut n: Vec<i64> = tiers.iter().map(|x| x["tier"].as_i64().unwrap()).collect();
+        n.sort();
+        assert_eq!(n, (0..=8).collect::<Vec<_>>(), "{}", c["name"]);
+        for x in tiers.iter().filter(|x| x["tier"].as_i64().unwrap() > 0) {
+            assert!(!x["requirements_json"].as_object().unwrap().is_empty(), "{} {}", c["name"], x["name"]);
+            assert!(!x["body"].as_str().unwrap().is_empty());
+        }
+        assert_eq!(tiers.iter().filter(|x| x["kind"] == "bono").count(), 4, "{}", c["name"]);
+    }
+    assert_eq!((classes.iter().filter(|c| c["base"] == 1).count(), classes.len()), (6, 42));
+    // Guerrero T8 y «Acción Mayor» = Regular.
+    let g = classes.iter().find(|c| c["name"] == "Guerrero").unwrap();
+    let t8 = t.list("class_tiers", json!({"class_id": g["id"], "tier": 8})).remove(0);
+    assert_eq!((t8["name"].as_str().unwrap(), &t8["requirements_json"]), ("Campeón del Acero", &json!({"Fuerza": 35})));
+    let major: Vec<_> = t.list("class_tiers", json!({})).into_iter().filter(|x| x["body"].as_str().unwrap().contains("Acción Mayor")).collect();
+    assert!(major.len() >= 5 && major.iter().all(|x| x["action"] == "Regular"));
+}
+
+#[test]
+fn propuestas_se_aplican_una_sola_vez_y_se_deshacen() {
+    let t = T::new();
+    let p = t.list("proposals", json!({"state": "pendiente"}));
+    assert!(p.len() > 50, "{}", p.len());
+    let brikios = p.iter().find(|x| x["title"] == "Brikios").unwrap();
+    assert!(brikios["section_id"].is_string());
+    t.ok("proposal.accept", json!({"ids": [brikios["id"]], "status": "canon"}));
+    assert_eq!(t.list("entities", json!({"status": "canon"})).len(), 1);
+    assert!(t.no("proposal.accept", json!({"ids": [brikios["id"]], "status": "canon"})).contains("ya se revisó"));
+    t.ok("undo", json!({}));
+    assert!(t.list("entities", json!({})).is_empty());
+    assert_eq!(t.list("proposals", json!({"state": "pendiente"})).len(), p.len());
+    // Todas las propuestas del lore son aplicables.
+    let ids: Vec<_> = p.iter().map(|x| x["id"].clone()).collect();
+    t.ok("proposal.accept", json!({"ids": ids, "status": "borrador"}));
+}
+
+#[test]
+fn un_personaje_solo_sabe_lo_que_puede_saber() {
+    let t = T::new();
+    let (ana, leo, eva) = (t.person("Ana"), t.person("Leo"), t.person("Eva"));
+    let ev = t.save("events", json!({"title": "El pacto", "day": 100}));
+    t.save("event_participants", json!({"event_id": ev, "entity_id": ana}));
+    let f = t.save("facts", json!({"statement": "Hubo un pacto", "event_id": ev, "secret": 1}));
+    let k = |w: &str, d: i64| t.ok("knowledge.can_know", json!({"character_id": w, "fact_id": f, "day": d}));
+    assert_eq!((k(&ana, 99)["state"].as_str(), k(&ana, 100)["state"].as_str()), (Some("ignora"), Some("sabe")));
+    t.save("knowledge", json!({"character_id": leo, "fact_id": f, "state": "sabe", "told_by_id": ana, "day": 200}));
+    assert_eq!(k(&leo, 199)["state"], "ignora");
+    let x = k(&leo, 200);
+    assert!(x["state"] == "sabe" && x["chain"].as_array().unwrap().len() == 2 && x["warning"].is_null(), "{x}");
+    assert_eq!(k(&eva, 9999)["state"], "ignora");
+    // Fuente imposible: Ana se lo cuenta antes de que ocurra.
+    t.save("knowledge", json!({"character_id": eva, "fact_id": f, "state": "sabe", "told_by_id": ana, "day": 50}));
+    assert!(k(&eva, 60)["warning"].as_str().unwrap().contains("Ana"));
+    // Contárselo en círculo no cuelga la consulta.
+    t.save("knowledge", json!({"character_id": ana, "fact_id": f, "state": "sospecha", "told_by_id": leo, "day": 300}));
+    assert_eq!(k(&ana, 300)["state"], "sospecha");
+}
+
+#[test]
+fn las_ramas_no_se_mezclan() {
+    let t = T::new();
+    let ana = t.person("Ana");
+    let f = t.save("facts", json!({"statement": "X"}));
+    let b = t.save("branches", json!({"name": "Y si…", "parent_id": "principal", "diverge_day": 100}));
+    let k = |d: i64, b: &str| t.ok("knowledge.can_know", json!({"character_id": ana, "fact_id": f, "day": d, "branch": b}))["state"].as_str().unwrap().to_string();
+    t.save("knowledge", json!({"character_id": ana, "fact_id": f, "state": "sabe", "day": 150}));
+    assert_eq!((k(200, "principal"), k(200, &b)), ("sabe".into(), "ignora".into()));
+    t.save("knowledge", json!({"character_id": ana, "fact_id": f, "state": "sospecha", "day": 120, "branch_id": b}));
+    assert_eq!((k(130, "principal"), k(130, &b)), ("ignora".into(), "sospecha".into()));
+    assert!(t.no("save", json!({"table": "branches", "row": {"id": b, "parent_id": b}})).contains("sí misma"));
+    assert!(t.no("delete", json!({"table": "branches", "id": "principal"})).contains("principal"));
+}
+
+#[test]
+fn aviso_de_continuidad_en_escenas() {
+    let t = T::new();
+    let (ana, leo) = (t.person("Ana"), t.person("Leo"));
+    let f = t.save("facts", json!({"statement": "La puerta está abierta"}));
+    let st = t.save("stories", json!({"title": "H"}));
+    let ch = t.save("chapters", json!({"story_id": st, "title": "1"}));
+    let s = t.save("scenes", json!({"chapter_id": ch, "title": "E", "day": 500, "content": "Leo entra."}));
+    t.save("scene_cast", json!({"scene_id": s, "entity_id": ana}));
+    t.save("scene_facts", json!({"scene_id": s, "entity_id": ana, "fact_id": f}));
+    let ev = t.save("events", json!({"title": "La caída", "day": 400}));
+    t.save("event_participants", json!({"event_id": ev, "entity_id": ana, "role": "muere"}));
+    let r = t.ok("scene.check", json!({"id": s})).to_string();
+    for w in ["no consta que pueda saberlo", "murió en", "nombra a Leo"] { assert!(r.contains(w), "{r}"); }
+    t.save("knowledge", json!({"character_id": ana, "fact_id": f, "state": "sabe", "day": 10}));
+    t.save("scene_cast", json!({"scene_id": s, "entity_id": leo}));
+    t.ok("delete", json!({"table": "events", "id": ev}));
+    assert_eq!(t.ok("scene.check", json!({"id": s})), json!([]));
+}
+
+#[test]
+fn borrar_y_deshacer_restaura_todo() {
+    let t = T::new();
+    let (ana, leo) = (t.person("Ana"), t.person("Leo"));
+    t.save("relationships", json!({"source_id": ana, "target_id": leo, "kind": "hermana", "trust": 3}));
+    t.save("profiles", json!({"character_id": ana, "wants": "Volver"}));
+    let ev = t.save("events", json!({"title": "E", "location_id": ana}));
+    let before: Vec<_> = ["entities", "relationships", "profiles", "events"].iter().map(|x| t.list(x, json!({}))).collect();
+    t.ok("delete", json!({"table": "entities", "id": ana}));
+    assert!(t.list("relationships", json!({})).is_empty());
+    assert!(t.ok("get", json!({"table": "events", "id": ev}))["location_id"].is_null());
+    t.ok("undo", json!({}));
+    let mut after: Vec<_> = ["entities", "relationships", "profiles", "events"].iter().map(|x| t.list(x, json!({}))).collect();
+    assert_eq!(before, after);
+    // No pisa cambios posteriores.
+    t.save("entities", json!({"id": leo, "summary": "uno"}));
+    let op = t.ok("history", json!({}))[0]["op_id"].clone();
+    t.save("entities", json!({"id": leo, "summary": "dos"}));
+    assert!(t.no("undo", json!({"op_id": op})).contains("cambios posteriores"));
+    after.clear();
+    // El guardado automático continuo es un solo paso del historial.
+    let auto = |x: &str| t.ok("save", json!({"table": "entities", "row": {"id": leo, "summary": x}, "label": "Escribir", "coalesce": true}));
+    for x in ["a", "ab", "abc"] { auto(x); }
+    t.ok("undo", json!({}));
+    assert_eq!(t.ok("get", json!({"table": "entities", "id": leo}))["summary"], "dos");
+}
+
+#[test]
+fn copias_restauracion_y_exportacion() {
+    let t = T::new();
+    t.person("Ana");
+    let b = t.ok("backup.create", json!({}));
+    t.person("Leo");
+    let safety = t.ok("backup.restore", json!({"name": b}));
+    assert_eq!(t.list("entities", json!({})).len(), 1);
+    t.ok("backup.restore", json!({"name": safety}));
+    assert_eq!(t.list("entities", json!({})).len(), 2);
+    std::fs::write(t.app.dir.join("copias/rota.arkenadia"), "basura").unwrap();
+    t.no("backup.restore", json!({"name": "rota.arkenadia"}));
+    t.no("backup.restore", json!({"name": "../mundo.arkenadia"}));
+    assert_eq!(t.list("entities", json!({})).len(), 2);
+    let dir = std::path::PathBuf::from(t.ok("export", json!({})).as_str().unwrap());
+    assert!(dir.join("Mundo/personaje/Ana.md").exists());
+    let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contenido/documentos/Lore/Lore completo.md")).unwrap();
+    assert_eq!(std::fs::read(dir.join("Documentos/Lore/Lore completo.md")).unwrap(), src);
+}
+
+#[test]
+fn reimportar_conserva_referencias() {
+    let t = T::new();
+    let imp = |c: &str| t.ok("import", json!({"files": [{"path": "a.md", "content": c}]}))[0]["state"].as_str().unwrap().to_string();
+    assert_eq!(imp("# Uno\nx\n# Dos\ny"), "nuevo");
+    let d = t.list("documents", json!({"path": "Importados/a.md"})).remove(0);
+    let two = t.list("sections", json!({"document_id": d["id"], "heading": "Dos"})).remove(0);
+    let e = t.save("entities", json!({"kind": "lugar", "name": "L", "section_id": two["id"]}));
+    assert_eq!((imp("# Uno\nx\n# Dos\ny"), imp("# Cero\n# Dos\nnuevo")), ("igual".into(), "actualizado".into()));
+    assert_eq!(t.ok("get", json!({"table": "entities", "id": e}))["section_id"], two["id"]);
+    assert_eq!(t.list("sections", json!({"id": two["id"]}))[0]["body"], "nuevo");
+    assert!(t.no("save", json!({"table": "documents", "row": {"id": d["id"], "content": "z"}})).contains("original"));
+}
+
+#[test]
+fn busca_sin_acentos() {
+    let t = T::new();
+    for q in ["nazhur", "NÁZHUR", "campeon acero", "a\"b* OR ("] { let r = t.ok("search", json!({"q": q})); if !q.contains('"') { assert!(!r.as_array().unwrap().is_empty(), "{q}"); } }
+}
+
+#[test]
+fn ficha_y_reglas_editables() {
+    let t = T::new();
+    let ana = t.person("Ana");
+    let id = t.ok("sheet.create", json!({"character_id": ana}));
+    let v = || t.ok("sheet.view", json!({"id": id}));
+    assert_eq!((v()["hp"].as_i64(), v()["warnings"].as_array().unwrap().len()), (Some(25), 0));
+    let g = t.list("classes", json!({"name": "Guerrero"})).remove(0);
+    let tier = |n: i64| t.list("class_tiers", json!({"class_id": g["id"], "tier": n})).remove(0)["id"].clone();
+    t.save("sheet_tiers", json!({"sheet_id": id, "tier_id": tier(0), "level": 0}));
+    t.save("sheet_tiers", json!({"sheet_id": id, "tier_id": tier(1), "level": 1}));
+    assert!(v()["warnings"].to_string().contains("mejoras de clase"));
+    t.save("sheets", json!({"id": id, "level": 1, "stats_json": {"Fuerza": 11, "Constitución": 5, "Inteligencia": 5, "Arcano": 5, "Carisma": 5, "Destreza": 5}}));
+    let x = v();
+    assert_eq!((x["total"]["Fuerza"].as_i64(), x["spent"].as_i64(), x["warnings"].as_array().unwrap().len()), (Some(14), Some(6), 0), "{}", x["warnings"]);
+    let mut r = t.ok("rules.get", json!({}))["definition_json"].clone();
+    r["personaje"]["vida_por_constitucion"] = json!(8);
+    t.ok("rules.save", json!({"definition": r}));
+    assert_eq!(v()["hp"], 40);
+    r["personaje"]["vida_por_constitucion"] = json!("ocho");
+    t.no("rules.save", json!({"definition": r}));
+    r["personaje"].as_object_mut().unwrap().remove("vida_por_constitucion");
+    t.no("rules.save", json!({"definition": r}));
+}
+
+fn fighter(n: &str, side: &str, st: i64) -> Value {
+    let s: serde_json::Map<_, _> = sm_core::docs::STATS.iter().map(|x| (x.to_string(), json!(st))).collect();
+    json!({"name": n, "side": side, "stats": s, "hp": st * 5, "hp_max": st * 5})
+}
+#[test]
+fn combate_completo_y_deshacer() {
+    let t = T::new();
+    let id = t.ok("combat.create", json!({"title": "Duelo"}))["id"].clone();
+    let go = |d: &str, x: Value| { let mut a = json!({"id": id, "do": d}); a.as_object_mut().unwrap().extend(x.as_object().unwrap().clone()); t.app.call("combat.do", &a) };
+    go("add", json!({"fighter": fighter("A", "A", 25)})).unwrap();
+    assert!(go("start", json!({})).is_err());
+    go("add", json!({"fighter": fighter("B", "B", 25)})).unwrap();
+    let st = go("start", json!({})).unwrap()["state_json"].clone();
+    let (cur, oth) = (st["fighters"][0]["id"].clone(), st["fighters"][1]["id"].clone());
+    let act = |x: Value| go("act", json!({"args": x}));
+    // Alcances y acciones por turno.
+    assert!(act(json!({"action": "atacar", "target": oth, "stat": "Destreza"})).unwrap_err().0.contains("0 m"));
+    assert!(act(json!({"actor": oth, "action": "caminar", "dir": "alejar"})).unwrap_err().0.contains("turno"));
+    act(json!({"action": "caminar", "dir": "alejar"})).unwrap();
+    let after = act(json!({"action": "atacar", "target": oth, "stat": "Fuerza"})).unwrap();
+    assert!(act(json!({"action": "atacar", "target": oth, "stat": "Fuerza"})).unwrap_err().0.contains("regular"));
+    t.ok("undo", json!({}));
+    // Mismo estado, misma tirada: el azar también se restaura.
+    assert_eq!(act(json!({"action": "atacar", "target": oth, "stat": "Fuerza"})).unwrap()["state_json"], after["state_json"]);
+    go("adjust", json!({"args": {"id": oth, "field": "damage", "value": 999}})).unwrap();
+    let s = go("adjust", json!({"args": {"id": oth, "field": "heal", "value": 41}})).unwrap()["state_json"].clone();
+    assert!(!s["fighters"][1]["downed"].is_null());
+    let s = go("adjust", json!({"args": {"id": oth, "field": "heal", "value": 1}})).unwrap()["state_json"].clone();
+    assert!(s["fighters"][1]["downed"].is_null() && s["fighters"][1]["hp"] == 42);
+    let _ = cur;
+}
+
+#[test]
+fn laboratorio_reproducible() {
+    let t = T::new();
+    let a = json!({"a": {"fighter": fighter("A", "A", 25), "stat": "Fuerza", "damage": "Normal"}, "b": {"fighter": fighter("B", "B", 25), "stat": "Fuerza", "damage": "Normal"}, "runs": 1500, "seed": "42"});
+    let x = t.ok("lab.duel", a.clone());
+    assert_eq!(x, t.ok("lab.duel", a));
+    let w = x["wins_a"].as_f64().unwrap() / 1500.0;
+    assert!((0.44..0.56).contains(&w), "{x}");
+    assert_eq!(x["wins_a"].as_i64().unwrap() + x["wins_b"].as_i64().unwrap() + x["unfinished"].as_i64().unwrap(), 1500);
+    eprintln!("{x}");
+}
+
+#[test]
+fn discord_conserva_aprobaciones() {
+    let t = T::new();
+    let para = |c: char| format!("{}.", c.to_string().repeat(1500));
+    let save = |id: Value, x: String| t.ok("discord.save", json!({"id": id, "title": "Rol", "content": x}))["id"].clone();
+    let id = save(Value::Null, format!("{}\n\n{}\n\n{}", para('a'), para('b'), para('c')));
+    let parts = || t.list("discord_parts", json!({"post_id": id}));
+    assert_eq!(parts().len(), 3);
+    t.save("discord_parts", json!({"id": parts()[0]["id"], "state": "aprobado"}));
+    save(id.clone(), format!("{}\n\n{}\n\n{}", para('a'), para('z'), para('c')));
+    assert_eq!(parts().iter().map(|p| p["state"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["aprobado", "pendiente", "pendiente"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_limites_contexto_y_propuestas() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = T::new();
+    let (ana, st) = (t.person("Ana"), t.save("stories", json!({"title": "H"})));
+    let ch = t.save("chapters", json!({"story_id": st, "title": "1"}));
+    let s = t.save("scenes", json!({"chapter_id": ch, "title": "E", "content": "Texto."}));
+    t.save("scene_cast", json!({"scene_id": s, "entity_id": ana}));
+    let f = t.save("facts", json!({"statement": "SECRETO DE LEO", "secret": 1}));
+    let p = t.ok("ai.preview", json!({"task": "continuar", "scene_id": s}));
+    assert!(p.as_str().unwrap().contains("Ana") && !p.as_str().unwrap().contains("SECRETO"));
+    t.save("knowledge", json!({"character_id": ana, "fact_id": f, "state": "sabe"}));
+    assert!(t.ok("ai.preview", json!({"task": "continuar", "scene_id": s})).as_str().unwrap().contains("SECRETO"));
+    assert!(t.no("ai.run", json!({"task": "continuar", "scene_id": s})).contains("desactivado"));
+    // Un «claude» falso comprueba que no recibe claves y devuelve una lista.
+    let fake = t.app.dir.join("claude");
+    std::fs::write(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9 && exit 0\ncat >/dev/null\n[ -n \"$ANTHROPIC_API_KEY\" ] && exit 3\necho '{\"result\":\"[{\\\"kind\\\":\\\"entidad\\\",\\\"title\\\":\\\"Faro\\\",\\\"text\\\":\\\"Un faro\\\",\\\"entity_kind\\\":\\\"lugar\\\"},{\\\"kind\\\":\\\"raro\\\",\\\"title\\\":\\\"x\\\"}]\",\"total_cost_usd\":0.5,\"usage\":{\"input_tokens\":3,\"output_tokens\":4}}'\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var("ANTHROPIC_API_KEY", "no-debe-llegar");
+    let set = json!({"enabled": true, "path": fake, "model": "sonnet", "max_runs_day": 2, "max_usd_month": 20.0, "timeout_s": 10});
+    assert_eq!(t.ok("ai.settings", json!({"settings": set}))["version"], "9.9");
+    assert_eq!(t.ok("ai.run", json!({"task": "extraer", "scene_id": s}))["proposals"], 1);
+    assert_eq!(t.list("proposals", json!({"origin": "ia", "state": "pendiente"})).len(), 1);
+    assert!(t.list("entities", json!({"name": "Faro"})).is_empty());
+    t.ok("ai.run", json!({"task": "extraer", "scene_id": s}));
+    assert!(t.no("ai.run", json!({"task": "extraer", "scene_id": s})).contains("límite de consultas"));
+}
+
+#[test]
+fn tablas_internas_protegidas() {
+    let t = T::new();
+    for (c, a) in [("list", json!({"table": "audit"})), ("get", json!({"table": "meta", "id": "x"})), ("save", json!({"table": "audit", "row": {}})),
+        ("list", json!({"table": "entities", "where": {"1=1;--": 1}})), ("list", json!({"table": "entities", "order": "name; DROP TABLE x"})), ("save", json!({"table": "entities", "row": {"kind": "personaje", "name": " "}})),
+        ("save", json!({"table": "entities", "row": {"kind": "otro", "name": "x"}}))] { t.no(c, a); }
+    let _ = Rng(1);
+}
