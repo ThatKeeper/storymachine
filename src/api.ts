@@ -12,7 +12,15 @@ export async function call<T = Row>(cmd: string, args: object = {}): Promise<T> 
 }
 
 const bus = new EventTarget()
-export const changed = () => bus.dispatchEvent(new Event('change'))
+// Lo leído se recuerda hasta el siguiente cambio: volver a una pantalla la muestra al instante.
+const seen = new Map<string, unknown>()
+let version = 0, flying = 0
+export const changed = () => { version++; seen.clear(); bus.dispatchEvent(new Event('change')) }
+/** Espera a que terminen las lecturas en curso, como mucho un cuarto de segundo. */
+export async function idle() {
+  const end = performance.now() + 250
+  for (let calm = 0; calm < 2 && performance.now() < end; ) { await new Promise((r) => setTimeout(r, 6)); calm = flying ? 0 : calm + 1 }
+}
 export const toast = (text: string, bad = false) => bus.dispatchEvent(new CustomEvent('toast', { detail: { text, bad } }))
 export const onBus = (type: string, f: (e: Event) => void) => { bus.addEventListener(type, f); return () => bus.removeEventListener(type, f) }
 
@@ -31,16 +39,17 @@ export const remove = (table: string, id: string, label: string) => act('delete'
 /** Lee datos del núcleo y los refresca tras cada cambio. */
 export function useData<T = Row>(cmd: string | null, args: object = {}): { data?: T; error?: string; reload: () => void } {
   const key = JSON.stringify([cmd, args])
-  const [st, set] = useState<{ key: string; data?: T; error?: string }>({ key })
+  const [st, set] = useState<{ key: string; data?: T; error?: string }>({ key, data: seen.get(key) as T | undefined })
   const live = useRef(0)
   const load = useCallback(() => {
     const [c, a] = JSON.parse(key) as [string | null, object]
     if (!c) return
-    const n = ++live.current
-    call<T>(c, a).then((data) => n === live.current && set({ key, data }), (e: Error) => n === live.current && set({ key, error: e.message }))
+    const n = ++live.current, v = version
+    flying++
+    call<T>(c, a).then((data) => { if (v === version && c !== 'search') seen.set(key, data); if (n === live.current) set({ key, data }) }, (e: Error) => { if (n === live.current) set({ key, error: e.message }) }).finally(() => { flying-- })
   }, [key])
   useEffect(() => { load(); return onBus('change', load) }, [load])
-  return st.key === key ? { data: st.data, error: st.error, reload: load } : { reload: load }
+  return st.key === key ? { data: st.data, error: st.error, reload: load } : { data: seen.get(key) as T | undefined, reload: load }
 }
 
 const waiting = new Set<object>() // campos con texto aún sin enviar

@@ -9,6 +9,12 @@ Página web de Arkenadia: razas, bestiario, genética, clases y reglas, con herr
 
 Después, cada cambio en `main` se publica solo.
 
+## Personajes
+
+- **Creador:** sigue la ficha de Arkenadia en seis pasos (identidad, raza, clase, genética, historia y ficha). Suma los bonos solo y avisa si algo no cuadra con las reglas.
+- **Hoja:** estadísticas que se tiran al pulsarlas, camino de clases por nivel, genética, mochila y dinero. **Preparar para Discord** la escribe con el formato del servidor.
+- **Trama:** acontecimientos y ramas como bloques que se arrastran. Tira del rombo de un bloque para continuar la historia o unirlo con otro.
+
 ## Tus datos
 
 - Quien visita la web ve los documentos incluidos, nunca tu mundo: cada navegador tiene el suyo.
@@ -35,6 +41,7 @@ Sigue disponible para Windows y usa el mismo archivo. En GitHub, **Actions**, **
 
 - `crates/core`: mundo, reglas, combate e importación. `crates/web`: su puerta al navegador.
 - `src`: la interfaz. `src/nucleo`: el núcleo ya compilado, porque Vercel no tiene Rust.
+- `src/ficha.ts`: bonos de raza, rasgos y plantilla de Discord. `src/views/Board.tsx`: el tablero de la trama. `src/motion.ts`: entradas y salidas.
 - `src/codice.ts`: convierte los documentos de razas, bestiario y genética en fichas. `src-tauri`: la ventana de escritorio.
 
 Lee [docs/DECISIONES.md](docs/DECISIONES.md) para las interpretaciones de reglas y [docs/DISENO.md](docs/DISENO.md) para la interfaz.

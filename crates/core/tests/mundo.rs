@@ -373,3 +373,69 @@ fn un_mundo_anterior_recibe_los_documentos_nuevos() {
     let again = sm_core::App::from_bytes(Some(&app.to_bytes().unwrap())).unwrap();
     assert_eq!(again.call("list", &json!({"table": "documents"})).unwrap().as_array().unwrap().len(), 49);
 }
+
+#[test]
+fn crea_un_personaje_segun_la_ficha_y_lo_deshace_entero() {
+    let t = T::new();
+    let w = t.list("classes", json!({"name": "Guerrero"}))[0]["id"].clone();
+    let id = t.ok("character.create", json!({"name": " Aria ", "race": "Enanos", "age": "40", "class_id": w, "race_json": {"Fuerza": 2, "Constitución": 3},
+        "genes_json": [{"name": "Definido", "tier": 1, "good": true, "bonuses": {"Fuerza": 5}}, {"name": "Inestabilidad Morfológica", "tier": 3, "good": false, "bonuses": {}, "life": 4}]}));
+    let sh = t.list("sheets", json!({"character_id": id})).remove(0);
+    let v = t.ok("sheet.view", json!({"id": sh["id"]}));
+    // 5 de base, 2 de raza y 5 del rasgo; la vida usa los 4 puntos por Constitución del rasgo negativo.
+    assert_eq!((&v["total"]["Fuerza"], &v["total"]["Constitución"], &v["hp"], &v["spent"]), (&json!(12), &json!(8), &json!(32), &json!(0)));
+    assert_eq!((&v["owned"][0]["class_name"], &v["owned"][0]["level"]), (&json!("Guerrero"), &json!(0)));
+    let g = t.ok("characters", json!({}));
+    assert_eq!((&g[0]["name"], &g[0]["race"], &g[0]["classes"], &g[0]["hp"]), (&json!("Aria"), &json!("Enanos"), &json!(["Guerrero"]), &json!(32)));
+    assert_eq!(t.list("blocks", json!({"character_id": id}))[0]["kind"], "origen");
+    assert!(t.no("character.create", json!({"name": "  "})).contains("nombre"));
+    assert!(t.no("character.create", json!({"name": "X", "image": "https://example.com/x.png"})).contains("retrato"));
+    assert!(t.no("character.create", json!({"name": "X", "class_id": "nada"})).contains("clase"));
+    assert_eq!(t.ok("undo", json!({})), "Crear personaje");
+    for x in ["entities", "profiles", "sheets", "sheet_tiers", "blocks"] { assert!(t.list(x, json!({})).is_empty(), "{x}"); }
+}
+
+#[test]
+fn la_trama_se_ramifica_sin_volver_atras() {
+    let t = T::new();
+    let (a, b) = (t.person("Aria"), t.person("Borin"));
+    let block = |who: &str, n: &str| t.save("blocks", json!({"character_id": who, "title": n}));
+    let (x, y, z, other) = (block(&a, "Uno"), block(&a, "Dos"), block(&a, "Tres"), block(&b, "Ajeno"));
+    let link = |f: &str, g: &str| json!({"table": "block_links", "row": {"character_id": a, "from_id": f, "to_id": g}});
+    t.ok("save", link(&x, &y)); t.ok("save", link(&x, &z)); t.ok("save", link(&y, &z));
+    assert!(t.no("save", link(&z, &x)).contains("sobre sí misma"));
+    assert!(t.no("save", link(&x, &y)).contains("Ya existe"));
+    assert!(t.no("save", link(&x, &other)).contains("mismo personaje"));
+    // Mover varios bloques es un solo paso, y un fallo no deja nada a medias.
+    let mv = |id: &str, n: f64| json!({"table": "blocks", "row": {"id": id, "x": n, "y": n}});
+    t.ok("save.many", json!({"rows": [mv(&x, 40.0), mv(&y, 80.0)], "label": "Mover"}));
+    assert!(t.no("save.many", json!({"rows": [mv(&x, 1.0), {"table": "meta", "row": {}}]})).contains("no permitida"));
+    assert_eq!(t.ok("get", json!({"table": "blocks", "id": x}))["x"], 40.0);
+    assert_eq!(t.ok("undo", json!({})), "Mover");
+    assert_eq!(t.ok("get", json!({"table": "blocks", "id": y}))["x"], 0.0);
+    // Crear un bloque ya unido en la misma orden.
+    t.ok("save.many", json!({"rows": [{"table": "blocks", "row": {"id": "n1", "character_id": a, "title": "Cuatro"}}, link(&z, "n1")]}));
+    t.ok("delete", json!({"table": "blocks", "id": z}));
+    assert_eq!(t.list("block_links", json!({})).len(), 1);
+    t.ok("delete", json!({"table": "entities", "id": a}));
+    assert_eq!(t.list("blocks", json!({})).len(), 1);
+    t.ok("undo", json!({}));
+    assert_eq!(t.list("block_links", json!({})).len(), 1);
+}
+
+#[test]
+fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
+    let t = T::new();
+    let me = t.person("Aria");
+    let id = t.ok("sheet.create", json!({"character_id": me}));
+    t.save("sheets", json!({"id": id, "level": 3}));
+    t.app.lock().execute_batch("DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
+        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag;
+        UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag') WHERE tbl='sheets';
+        PRAGMA user_version=1;").unwrap();
+    let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
+    let v = app.call("sheet.view", &json!({"id": id})).unwrap();
+    assert_eq!((&v["sheet"]["level"], &v["sheet"]["bag"], &v["hp"]), (&json!(3), &json!(3), &json!(25)));
+    app.call("undo", &json!({})).unwrap();
+    assert_eq!(app.call("sheet.view", &json!({"id": id})).unwrap()["sheet"]["level"], 0);
+}

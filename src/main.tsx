@@ -1,3 +1,4 @@
+import '@fontsource-variable/grenze-gotisch'
 import '@fontsource/ibm-plex-sans/400.css'
 import '@fontsource/ibm-plex-sans/600.css'
 import '@fontsource/zilla-slab/400.css'

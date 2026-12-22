@@ -1,9 +1,11 @@
 import { isTauri } from '@tauri-apps/api/core'
-import { Component, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Component, type ReactNode, useEffect, useState } from 'react'
 import { act, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
 import { Empty, go } from './ui'
+import { morph, useLeave } from './motion'
 import { Home } from './views/Home'
 import { Contradictions, Documents, Inbox, Soon, Timeline } from './views/Canon'
+import { Characters } from './views/Characters'
 import { World } from './views/World'
 import { Discord, Writing } from './views/Story'
 import { Bestiary, Genetics, Races } from './views/Codex'
@@ -14,6 +16,7 @@ import { Claude, Settings } from './views/System'
 type View = (p: { id?: string; sub?: string }) => ReactNode
 const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Inicio', items: [['inicio', 'Inicio', Home]] },
+  { name: 'Personajes', items: [['personajes', 'Personajes', Characters]] },
   { name: 'Códice', items: [['razas', 'Razas', Races], ['bestiario', 'Bestiario', Bestiary], ['genetica', 'Genética', Genetics], ['clases', 'Clases', Classes], ['reglas', 'Reglas', Rules], ['documentos', 'Documentos', Documents]] },
   { name: 'Mundo', items: [['mundo', 'Fichas', World], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions]] },
   { name: 'Historia', items: [['escritura', 'Escritura', Writing], ['discord', 'Mensajes de Discord', Discord]] },
@@ -21,6 +24,9 @@ const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Aplicación', items: [['ajustes', 'Ajustes y copias', Settings], ['claude', 'Claude', Claude], ['proximamente', 'Próximamente', Soon]] },
 ]
 const ROUTES = new Map(NAV.flatMap((g) => g.items.map(([k, , v]) => [k, v] as const)))
+
+const ROUTE_ORDER = [...ROUTES.keys()]
+const path = (h: string) => h.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
 
 class Boundary extends Component<{ children: ReactNode; k: string }, { e?: Error }> {
   state: { e?: Error } = {}
@@ -35,7 +41,15 @@ export function App() {
   const [msg, setMsg] = useState<{ text: string; bad: boolean; n: number }>()
   const home = useData('home')
   useEffect(() => {
-    const h = () => setHash(location.hash)
+    // Entrar en algo avanza, salir retrocede; al cambiar de sitio se lee desde arriba.
+    let was = path(location.hash)
+    const h = () => {
+      const to = path(location.hash), moved = to[0] !== was[0] || to[1] !== was[1]
+      const order = (p: string[]) => ROUTE_ORDER.indexOf(p[0]) * 10 + p.filter(Boolean).length
+      const dir = Math.sign(order(to) - order(was))
+      was = to
+      morph(() => { setHash(location.hash); if (moved) requestAnimationFrame(() => document.getElementById('contenido')?.scrollTo(0, 0)) }, dir)
+    }
     const undo = async () => { await flushAll(); const l = await act<string>('undo'); if (l) toast(`Deshecho: ${l}`) }
     const k = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return
@@ -53,7 +67,7 @@ export function App() {
     return () => { removeEventListener('beforeunload', leave); removeEventListener('hashchange', h); removeEventListener('keydown', k); document.removeEventListener('visibilitychange', hide); off(); close() }
   }, [])
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(undefined), msg.bad ? 7000 : 3500); return () => clearTimeout(t) }, [msg])
-  const [route = 'inicio', id, sub] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
+  const [route = 'inicio', id, sub] = path(hash)
   const key = ROUTES.has(route) ? route : 'inicio'
   const V = ROUTES.get(key)!
   const badge: Record<string, number> = { bandeja: home.data?.proposals, contradicciones: home.data?.contradictions, discord: home.data?.discord }
@@ -63,18 +77,20 @@ export function App() {
       <button className="brand" onClick={() => go('inicio')}>Arkenadia</button>
       <button className="find" onClick={() => setFind(true)}>Buscar <kbd>Ctrl K</kbd></button>
       <div className="groups">{NAV.map((g) => { const on = g.items.some(([k]) => k === key); return <div key={g.name} className="group" data-on={on}>
-        <a className="group-name" href={`#/${g.items[0][0]}`} aria-current={on ? 'true' : undefined}>{g.name}</a>
+        <a className="group-name" href={`#/${g.items[0][0]}`} aria-current={on ? 'true' : undefined}>{g.name}{on && <i className="mark" />}</a>
         <ul hidden={!on || g.items.length < 2}>{g.items.map(([k, t]) => <li key={k}><a href={`#/${k}`} aria-current={k === key ? 'page' : undefined}>{t}{badge[k] ? <span className="count">{badge[k]}</span> : null}</a></li>)}</ul></div> })}</div>
     </nav>
-    <main id="contenido" tabIndex={-1}><Boundary k={hash}><V key={key} id={id} sub={sub} /></Boundary></main>
+    <main id="contenido" tabIndex={-1} data-vista={key}><Boundary k={hash}><V key={key} id={id} sub={sub} /></Boundary></main>
     {find && <Search onClose={() => setFind(false)} />}
-    <div className="toasts" aria-live="polite">{msg && <div key={msg.n} className={msg.bad ? 'toast bad' : 'toast'}>{msg.text}</div>}</div>
+    <div className="toasts" aria-live="polite">{msg && <Toast key={msg.n} {...msg} />}</div>
   </div>
 }
 
+function Toast({ text, bad }: { text: string; bad: boolean }) { const ref = useLeave<HTMLDivElement>([{ opacity: 1 }, { opacity: 0, transform: 'translateY(8px)' }]); return <div ref={ref} className={bad ? 'toast bad' : 'toast'}>{text}</div> }
+
 const WHERE: Record<string, string> = { sections: 'Documento', entities: 'Ficha', events: 'Cronología', facts: 'Hecho', scenes: 'Escena', class_tiers: 'Clase' }
 function Search({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useLeave<HTMLDialogElement>([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-10px)' }], 160)
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
   const { data } = useData<Row[]>(q.trim().length > 1 ? 'search' : null, { q })

@@ -1,0 +1,102 @@
+import { expect, type Page, test } from '@playwright/test'
+
+const next = (page: Page) => page.locator('.forge-bar .primary').click()
+const tile = (page: Page, t: string) => page.locator('.tile', { hasText: t })
+const saved = (page: Page) => expect(page.locator('aside.block-form .saved')).toHaveText('Guardado')
+const mid = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y); await page.mouse.down()
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 }); await page.mouse.move(to.x, to.y, { steps: 4 }); await page.mouse.up()
+}
+
+test('crea un personaje con la ficha completa', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/#/personajes/nuevo')
+  await page.getByLabel('Nombre').fill('Aria Velmont'); await page.getByLabel('Edad').fill('27'); await page.getByLabel('Trabajo').fill('Cartógrafa')
+  await page.locator('input[type=file]').setInputFiles({ name: 'retrato.png', mimeType: 'image/png', buffer: await page.screenshot() })
+  await expect(page.getByAltText(/Retrato/)).toHaveAttribute('src', /^data:image\/webp/)
+  await next(page)
+  await page.getByRole('group', { name: 'Razas' }).getByRole('button', { name: /^Asmana/ }).click()
+  await page.getByLabel('+3 Arcano o Carisma.').selectOption('Arcano')
+  // La segunda elección no puede repetir la primera.
+  await expect(page.locator('.picks select').nth(1).locator('option')).toHaveCount(6)
+  await page.locator('.picks select').nth(1).selectOption('Fuerza')
+  await next(page); await page.getByRole('button', { name: /^Guerrero/ }).click()
+  await next(page); await page.getByRole('button', { name: /Dotado/ }).click()
+  await page.getByRole('button', { name: /Disfunción Arcana/ }).click()
+  await expect(page.locator('.warnings')).toContainText('se anulan en Arcano')
+  await page.getByRole('button', { name: /Disfunción Arcana/ }).click()
+  await expect(page.locator('.balance-pr b').first()).toHaveText('−1')
+  // El borrador sobrevive a una recarga.
+  await page.reload(); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Aria Velmont')
+  await page.getByRole('button', { name: 'Ficha', exact: true }).click()
+  await page.getByRole('button', { name: 'Crear personaje' }).click()
+  await expect(page.locator('.hero')).toContainText('Asmana, Guerrero, Cartógrafa')
+  await expect(page.getByLabel('Tirar 1d13 de Arcano')).toBeVisible(); await expect(page.getByLabel('Tirar 1d7 de Fuerza')).toBeVisible()
+  await page.getByLabel('Nivel').fill('1'); await page.getByLabel('Añadir un punto a Fuerza').click()
+  await expect(page.locator('.points')).toContainText('5 puntos por repartir')
+  await page.getByLabel('Hueco 1').fill('Brújula rota'); await expect(page.locator('.sheet-top .saved')).toHaveText('Guardado')
+  await page.getByRole('button', { name: 'Preparar para Discord' }).click()
+  await expect(page.locator('.part').first()).toContainText('FICHA DE PERSONAJE'); await expect(page.locator('main')).toContainText('Brújula rota (1)')
+  await page.goto('/#/personajes'); await expect(page.locator('.cast li').first()).toContainText('Nivel 1, 25 de vida')
+  expect(errors).toEqual([])
+})
+
+test('la trama se arrastra, se ramifica y se deshace', async ({ page }) => {
+  await page.goto('/#/personajes/nuevo'); await page.getByLabel('Nombre').fill('Borin')
+  await page.getByRole('button', { name: 'Ficha', exact: true }).click(); await page.getByRole('button', { name: 'Crear personaje' }).click()
+  await page.getByRole('tab', { name: 'Trama' }).click()
+  await expect(tile(page, 'Origen de Borin')).toBeVisible(); await page.waitForTimeout(600)
+
+  // Mover un bloque.
+  const a = await mid(tile(page, 'Origen de Borin'))
+  await drag(page, a, { x: a.x + 60, y: a.y + 90 })
+  await expect(tile(page, 'Origen')).toHaveAttribute('style', /translate\(60px, 90px\)/)
+  await expect(page.locator('aside.block-form')).toHaveCount(0)
+
+  // Tirar del rombo hasta un hueco crea el bloque siguiente, ya unido.
+  const p = await mid(tile(page, 'Origen').locator('.port'))
+  await drag(page, p, { x: p.x + 160, y: p.y - 60 })
+  await expect(page.locator('.tile')).toHaveCount(2); await expect(page.locator('.wire')).toHaveCount(1)
+  await page.getByLabel('Título del bloque').fill('Pierde la forja'); await saved(page)
+  // Pulsarlo abre otra rama; arrastrarlo a un bloque los une.
+  await page.waitForTimeout(400); await tile(page, 'Origen').locator('.port').click()
+  await expect(page.locator('.tile')).toHaveCount(3); await page.getByLabel('Título del bloque').fill('Se queda en casa'); await saved(page)
+  await page.getByRole('button', { name: 'Ver todo' }).click(); await page.waitForTimeout(600)
+  await drag(page, await mid(tile(page, 'Pierde la forja').locator('.port')), await mid(tile(page, 'Se queda en casa')))
+  await expect(page.locator('.wire')).toHaveCount(3)
+  await drag(page, await mid(tile(page, 'Se queda en casa').locator('.port')), await mid(tile(page, 'Origen')))
+  await expect(page.locator('.toast:not(.ghost)')).toContainText('sobre sí misma')
+
+  // Traer un bloque nuevo desde la bandeja, moverlo con el teclado, y ordenar.
+  const c = (await page.locator('.canvas').boundingBox())!
+  await drag(page, await mid(page.getByRole('button', { name: 'Final', exact: true })), { x: c.x + c.width / 2, y: c.y + c.height - 130 })
+  await expect(tile(page, 'Final posible')).toBeVisible()
+  const at = await tile(page, 'Final posible').getAttribute('style')
+  await tile(page, 'Final posible').focus(); await page.keyboard.press('ArrowRight')
+  await expect(tile(page, 'Final posible')).not.toHaveAttribute('style', at!)
+  await page.getByRole('button', { name: 'Ordenar' }).click(); await expect(tile(page, 'Origen')).toHaveAttribute('style', /translate\(0px/)
+
+  // Todo sigue ahí al recargar. Borrar un bloque se deshace con sus uniones.
+  await page.waitForTimeout(700); await page.reload(); await expect(page.locator('.tile')).toHaveCount(4); await expect(page.locator('.wire')).toHaveCount(3)
+  await tile(page, 'Pierde la forja').click(); await page.getByRole('button', { name: 'Llevar a la cronología' }).click(); await expect(page.getByText('Está en la cronología')).toBeVisible()
+  await page.getByRole('button', { name: 'Borrar bloque', exact: true }).click(); await page.getByRole('button', { name: 'Borrar bloque y sus uniones' }).click()
+  await expect(page.locator('.tile:not(.ghost)')).toHaveCount(3); await expect(page.locator('.wire')).toHaveCount(1)
+  await page.locator('body').press('Control+z'); await expect(page.locator('.tile:not(.ghost)')).toHaveCount(4); await expect(page.locator('.wire')).toHaveCount(3)
+})
+
+test('las salidas se animan y no dejan restos; sin movimiento, nada se anima', async ({ page }) => {
+  await page.goto('/#/mundo')
+  const close = async () => {
+    await page.locator('header').getByRole('button', { name: 'Crear ficha' }).click(); await expect(page.getByRole('dialog')).toBeVisible()
+    await page.evaluate(() => { const w = window as unknown as { ghosts: number }; w.ghosts = 0; new MutationObserver((m) => m.forEach((x) => x.addedNodes.forEach((n) => { if ((n as Element).classList?.contains('ghost')) w.ghosts++ }))).observe(document.body, { childList: true }) })
+    await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.locator('.ghost')).toHaveCount(0)
+    return page.evaluate(() => (window as unknown as { ghosts: number }).ghosts)
+  }
+  expect(await close()).toBe(1)
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.reload()
+  expect(await close()).toBe(0)
+  await page.goto('/#/razas'); await expect(page.locator('.roster li')).toHaveCount(17)
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+})

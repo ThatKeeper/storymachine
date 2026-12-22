@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useId, useState } from 'react'
 import { type Row, type SaveState, useData } from './api'
+import { useLeave } from './motion'
 
 export const STATS = ['Fuerza', 'Constitución', 'Inteligencia', 'Arcano', 'Carisma', 'Destreza']
 export const KINDS: Record<string, string> = { personaje: 'Personaje', deidad: 'Deidad', lugar: 'Lugar', faccion: 'Facción', pueblo: 'Pueblo', objeto: 'Objeto', concepto: 'Concepto' }
@@ -25,14 +26,20 @@ export function Pick({ label, value, onChange, options, empty }: { label: string
 }
 export const Status = ({ s }: { s: string }) => <span className={`status st-${s}`}>{STATUS[s] ?? s}</span>
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><strong>{title}</strong>{children && <div>{children}</div>}</div>
-export const Load = ({ error }: { error?: string }) => error ? <Empty title="No se pudo cargar">{error}</Empty> : <p className="muted" role="status">Cargando…</p>
+export const Load = ({ error }: { error?: string }) => error ? <Empty title="No se pudo cargar">{error}</Empty> : <p className="muted cargando" role="status">Cargando…</p>
 export const Saved = ({ s }: { s: SaveState }) => <span className={`saved ${s}`} role="status">{s === 'guardado' ? 'Guardado' : s === 'pendiente' ? 'Guardando…' : 'Sin guardar'}</span>
 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useLeave<HTMLDialogElement>([{ opacity: 1 }, { opacity: 0, transform: 'translateY(10px) scale(.985)' }])
   useEffect(() => { ref.current?.showModal() }, [])
   return <dialog ref={ref} className={wide ? 'wide' : ''} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }}>
     <div className="dialog-head"><h2>{title}</h2><button className="quiet" onClick={onClose}>Cerrar</button></div>{children}</dialog>
+}
+
+/** Medidor con los rombos ▰▱ de las fichas de Arkenadia. */
+export function Meter({ value, max, n = 14, label }: { value: number; max: number; n?: number; label: string }) {
+  const on = max > 0 ? Math.min(n, Math.max(0, (value / max) * n)) : 0
+  return <div className="meter" role="img" aria-label={label}>{Array.from({ length: n }, (_, i) => <i key={i} style={{ '--f': Math.min(1, Math.max(0, on - i)), '--i': i } as CSSProperties} />)}</div>
 }
 
 /** Botón de dos pasos para acciones que borran o sustituyen algo. */

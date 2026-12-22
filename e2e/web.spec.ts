@@ -25,22 +25,22 @@ test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ p
   // En otro navegador, sin datos: se abre el archivo y luego se vuelve a la copia anterior.
   const other = await (await browser.newContext({ baseURL: 'http://127.0.0.1:4173' })).newPage()
   await person(other, 'Borin'); await person(other, 'Celia')
-  await other.goto('/#/ajustes')
+  await other.goto('/#/ajustes'); await expect(other.getByRole('heading', { name: 'Ajustes y copias' })).toBeVisible()
   const open = async (f: { name: string; mimeType: string; buffer: Buffer }) => {
     await other.locator('input[type=file]').setInputFiles(f)
     await other.getByRole('button', { name: `Abrir ${f.name}` }).click()
     await other.getByRole('button', { name: /Sustituir el mundo actual por / }).click()
   }
   await open({ name: 'roto.arkenadia', mimeType: '', buffer: Buffer.alloc(9000, 7) })
-  await expect(other.locator('.toast.bad')).toContainText('dañada')
+  await expect(other.locator('.toast.bad:not(.ghost)')).toContainText('dañada')
   await open({ name: 'mio.arkenadia', mimeType: '', buffer: readFileSync(file) })
-  await expect(other.locator('.toast')).toContainText('Mundo abierto')
+  await expect(other.locator('.toast:not(.ghost)')).toContainText('Mundo abierto')
   await count(other, 1)
   await other.reload(); await count(other, 1)
-  await other.goto('/#/ajustes')
+  await other.goto('/#/ajustes'); await expect(other.getByRole('heading', { name: 'Ajustes y copias' })).toBeVisible()
   await other.locator('.line').filter({ hasText: 'Antes de restaurar' }).getByRole('button', { name: 'Restaurar' }).click()
   await other.getByRole('button', { name: 'Sustituir el mundo actual por esta copia' }).click()
-  await expect(other.locator('.toast')).toContainText('Mundo restaurado')
+  await expect(other.locator('.toast:not(.ghost)')).toContainText('Mundo restaurado')
   await count(other, 2)
 })
 

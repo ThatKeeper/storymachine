@@ -21,6 +21,35 @@ fn safe(n: &str) -> String {
     let s = s.trim().trim_end_matches('.').to_string();
     if s.is_empty() { "sin nombre".into() } else { s }
 }
+/// Perfil, hoja y trama de un personaje, para la nota exportada.
+fn character(c: &Connection, id: &str) -> Res<String> {
+    let mut t = String::new();
+    let key = || [id.to_string().into()];
+    if let Some(p) = store::query(c, "SELECT * FROM profiles WHERE character_id=?1", &key())?.pop() {
+        for (k, l) in [("race", "Raza"), ("age", "Edad"), ("occupation", "Oficio"), ("personality", "Personalidad"), ("wants", "Desea"), ("fears", "Teme"), ("limits", "Nunca haría"), ("voice", "Voz"), ("biography", "Historia")] {
+            if let Some(v) = p[k].as_str().filter(|v| !v.is_empty()) { t += &format!("**{l}:** {v}\n\n"); }
+        }
+    }
+    if let Some(s) = store::query(c, "SELECT id FROM sheets WHERE character_id=?1", &key())?.pop() {
+        let v = crate::rules::sheet(c, s["id"].as_str().unwrap())?;
+        t += &format!("## Hoja\n\nNivel {}, {} de vida\n\n", v["sheet"]["level"], v["hp"]);
+        for (k, x) in v["total"].as_object().unwrap() { t += &format!("- {k}: {x}\n"); }
+        for o in v["owned"].as_array().unwrap() { t += &format!("- Nivel {}: {}, {}\n", o["level"], o["class_name"].as_str().unwrap(), o["name"].as_str().unwrap()); }
+        for g in v["sheet"]["genes_json"].as_array().unwrap_or(&vec![]) { t += &format!("- Rasgo: {}\n", g["name"].as_str().unwrap_or("")); }
+        t.push('\n');
+    }
+    let blocks = store::query(c, "SELECT * FROM blocks WHERE character_id=?1 ORDER BY x, y", &key())?;
+    if !blocks.is_empty() { t += "## Trama\n\n"; }
+    for b in &blocks {
+        t += &format!("### {} ({})\n\n{}\n\n", b["title"].as_str().unwrap(), b["state"].as_str().unwrap(), b["body"].as_str().unwrap());
+        for l in store::query(c, "SELECT l.label, b.title FROM block_links l JOIN blocks b ON b.id=l.to_id WHERE l.from_id=?1 ORDER BY b.y", &[b["id"].as_str().unwrap().to_string().into()])? {
+            let label = l["label"].as_str().unwrap();
+            t += &format!("- Sigue en: {}{}\n", l["title"].as_str().unwrap(), if label.is_empty() { String::new() } else { format!(" ({label})") });
+        }
+        t.push('\n');
+    }
+    Ok(t)
+}
 /// El mundo como notas compatibles con Obsidian: pares de ruta y texto.
 pub fn notes(c: &Connection) -> Res<Vec<(String, String)>> {
     let mut out = vec![];
@@ -41,6 +70,7 @@ pub fn notes(c: &Connection) -> Res<Vec<(String, String)>> {
     for e in store::list(c, "entities", &json!({}), None)? {
         let id = e["id"].as_str().unwrap();
         let mut t = format!("---\ntipo: {}\nestado: {}\naliases: {}\ntags: arkenadia\n---\n# {}\n\n{}\n\n{}\n", e["kind"].as_str().unwrap(), e["status"].as_str().unwrap(), e["aliases_json"], e["name"].as_str().unwrap(), e["summary"].as_str().unwrap(), e["notes"].as_str().unwrap());
+        t += &character(c, id)?;
         for r in store::query(c, "SELECT r.kind, e.name FROM relationships r JOIN entities e ON e.id=r.target_id WHERE r.source_id=?1", &[id.to_string().into()])? {
             t += &format!("- {}: [[{}]]\n", r["kind"].as_str().unwrap(), safe(r["name"].as_str().unwrap()));
         }

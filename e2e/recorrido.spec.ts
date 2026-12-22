@@ -81,7 +81,7 @@ test('reparte el texto para Discord y guarda la aprobación', async () => {
 
 test('crea una hoja y la lleva al combate', async () => {
   await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Aria'); await page.locator('.index a').click()
-  await page.getByRole('tab', { name: 'Hoja de rol' }).click(); await btn('Crear hoja de nivel 0').click()
+  await page.getByRole('tab', { name: 'Hoja', exact: true }).click(); await btn('Crear hoja de nivel 0').click()
   await btn('Añadir clase o tier').click(); await page.getByRole('dialog').getByRole('button', { name: /^Guerrero/ }).click()
   await expect(page.locator('.tier')).toHaveCount(1)
   await page.getByLabel('Fuerza base').fill('30')
@@ -94,7 +94,7 @@ test('crea una hoja y la lleva al combate', async () => {
   await btn('Atacar').click()
   await expect(page.locator('.log li').last()).toContainText(/daño|turno|vida/i)
   await btn('Atacar').click()
-  await expect(page.locator('.toast')).toContainText('acción regular')
+  await expect(page.locator('.toast:not(.ghost)')).toContainText('acción regular')
   await btn('Deshacer').click()
   await expect(page.locator('.log')).not.toContainText('ataca a')
   await btn('Caminar hacia atrás').click(); await btn('Terminar turno').click()
@@ -121,17 +121,21 @@ test('razas, bestiario y genética se leen completos', async () => {
   await page.getByRole('group', { name: 'Doma' }).getByRole('button', { name: 'Pasiva' }).click(); await expect(page.locator('.beasts tbody th').filter({ hasText: 'Gorelith' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Golgoth' }).click(); await page.getByRole('tab', { name: 'Juvenil' }).click()
   await page.getByRole('link', { name: 'GOLGOTH ADULTO' }).click(); await expect(page.getByRole('tab', { name: 'Adulto' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('button', { name: 'Tirar Constitución: 3d20 + 15' }).click(); await expect(page.locator('.toast')).toContainText('Constitución de Golgoth')
+  await page.getByRole('button', { name: 'Tirar Constitución: 3d20 + 15' }).click(); await expect(page.locator('.toast:not(.ghost)')).toContainText('Constitución de Golgoth')
   await page.goto('/#/genetica'); await expect(page.locator('.scale li')).toHaveCount(38)
   await page.getByRole('tab', { name: 'Descendencia' }).click(); await expect(page.locator('.lore')).toContainText('Maldito durante la Gestación')
 })
 
 test('todas las pantallas cargan sin errores ni desbordes', async () => {
-  const all = ['inicio', 'razas', 'razas/arachneas', 'razas/parcas', 'bestiario', 'bestiario/grifo/2', 'genetica', 'genetica/reglas', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude', 'ajustes']
+  // Sin fundidos, cada medida es de la pantalla nueva y no de la que se va.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const all = ['inicio', 'personajes', 'personajes/nuevo', 'razas', 'razas/arachneas', 'razas/parcas', 'bestiario', 'bestiario/grifo/2', 'genetica', 'genetica/reglas', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude', 'ajustes']
+  await page.goto('/#/personajes'); const aria = (await page.locator('.cast a', { hasText: 'Aria' }).getAttribute('href'))!.slice(2)
+  all.push(aria, `${aria}/trama`, `${aria}/perfil`, `${aria}/sabe`)
   for (const [width, height] of [[1440, 900], [820, 1100], [390, 844]]) {
     await page.setViewportSize({ width, height })
     for (const r of all) {
-      await page.goto(`/#/${r}`); await expect(page.locator('main h1').first()).toBeVisible()
+      await page.goto(`/#/${r}`); await expect(page.locator(`main[data-vista="${r.split('/')[0]}"] h1`).first()).toBeVisible(); await expect(page.locator('main .cargando')).toHaveCount(0)
       expect(await page.evaluate(() => { const m = document.querySelector('main')!; return document.documentElement.scrollWidth <= innerWidth && m.scrollWidth <= m.clientWidth }), `${width}/${r} desborda`).toBe(true)
     }
   }

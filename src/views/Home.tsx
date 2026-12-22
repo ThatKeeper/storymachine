@@ -19,7 +19,7 @@ function Wheel({ events }: { events: Row[] }) {
   const m = on === undefined ? undefined : cal.months[on]
   const seasons = [...new Set(cal.months.map((x) => x.season))]
   return <svg className="wheel" viewBox="0 0 600 600" role="group" aria-label="El año de Arkenadia" onMouseLeave={() => setOn(undefined)}>
-    <circle className="days" cx="300" cy="300" r="286" pathLength={cal.year} transform="rotate(-90 300 300)" />
+    <circle className="days" key="dias" cx="300" cy="300" r="286" pathLength={cal.year} transform="rotate(-90 300 300)" />
     <circle className="rim" cx="300" cy="300" r="274" /><circle className="rim" cx="300" cy="300" r="176" /><circle className="rim faint" cx="300" cy="300" r="140" />
     {cal.months.map((x, i) => { const a = i * 22.5, b = a + 22.5, mid = a + 11.25, low = lower(mid); return <a key={x.name} href="#/cronologia" className={on === i ? 'month on' : 'month'} aria-label={`${x.name}, ${x.season.toLowerCase()}, consagrado a ${x.biday}${count[i] ? `, ${count[i]} sucesos` : ''}`} onMouseEnter={() => setOn(i)} onFocus={() => setOn(i)} onBlur={() => setOn(undefined)}>
       <path className="cell" d={wedge(a, b, 176, 274)} /><path id={`m${i}`} d={arc(a, b, low ? 246 : 235)} fill="none" /><path id={`g${i}`} d={arc(a, b, low ? 210 : 200)} fill="none" />
@@ -32,10 +32,10 @@ function Wheel({ events }: { events: Row[] }) {
 
 export function Home() {
   const { data: h, error } = useData('home')
-  const races = useRaces().data, beasts = useBeasts().data, genes = useGenes().data
+  const races = useRaces().data, beasts = useBeasts().data, genes = useGenes().data, cast = useData<Row[]>('characters').data
   if (!h) return <div className="page"><Load error={error} /></div>
-  const last = h.scenes[0]
-  const doors: [string, string, string, number | undefined][] = [['razas', 'Razas', 'Pueblos, cuerpos y costumbres', races?.length], ['bestiario', 'Bestiario', 'Criaturas, dados y doma', beasts?.length], ['genetica', 'Genética', 'Rasgos de nacimiento', genes?.traits.length]]
+  const last = h.scenes[0], people = cast?.length
+  const doors: [string, string, string, number | undefined][] = [['personajes', 'Personajes', 'Fichas, tramas y ramas', people], ['razas', 'Razas', 'Pueblos, cuerpos y costumbres', races?.length], ['bestiario', 'Bestiario', 'Criaturas, dados y doma', beasts?.length], ['genetica', 'Genética', 'Rasgos de nacimiento', genes?.traits.length]]
   return <div className="page home">
     <section className="front"><Wheel events={h.events} />
       <div><h1>Arkenadia</h1><p className="lead">El archivo del mundo y la mesa donde se juega.</p>
@@ -55,8 +55,8 @@ export function Home() {
         <a className="line" href="#/discord">Mensajes esperando al staff<b>{h.discord}</b></a>
       </section>
       <section><h2>Personajes</h2>
-        {h.characters.map((c: Row) => <a className={`line edge ${c.status}`} key={c.id} href={`#/mundo/${c.id}`}>{c.name}<Status s={c.status} /></a>)}
-        {!h.characters.length && <p className="muted">Aún no hay ninguno. Acepta los del lore en la bandeja o <a href="#/mundo">crea uno</a>.</p>}
+        {h.characters.map((c: Row) => <a className={`line edge ${c.status}`} key={c.id} href={`#/personajes/${c.id}`}>{c.name}<Status s={c.status} /></a>)}
+        {!h.characters.length && <p className="muted">Aún no hay ninguno. Acepta los del lore en la bandeja o <a href="#/personajes/nuevo">crea uno</a>.</p>}
       </section>
       <section><h2>Encuentros abiertos</h2>
         {h.encounters.map((c: Row) => <a className="line" key={c.id} href={`#/combate/${c.id}`}>{c.title}</a>)}

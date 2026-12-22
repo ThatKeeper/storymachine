@@ -51,18 +51,22 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let p = &r["personaje"];
     let owned = store::query(conn, "SELECT st.id AS link_id, st.level, t.*, c.name AS class_name, c.base FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id JOIN classes c ON c.id=t.class_id WHERE st.sheet_id=?1 ORDER BY st.level, c.base DESC, c.name, t.tier", &[id.to_string().into()])?;
     let base = &s["stats_json"];
-    let (mut class_b, mut total, mut warnings) = (Map::new(), Map::new(), vec![]);
+    let genes = s["genes_json"].as_array().cloned().unwrap_or_default();
+    let (mut class_b, mut gene_b, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), vec![]);
     let max = n(p, "stat_maximo");
     let with_bonus = p["maximo_incluye_bonos"].as_bool().unwrap_or(false);
     let mut spent = 0;
     for st in STATS {
         let cb: i64 = owned.iter().map(|t| n(&t["bonuses_json"], st)).sum();
-        let mut t = n(base, st) + cb + n(&s["bonuses_json"], st);
+        let gb: i64 = genes.iter().map(|g| n(&g["bonuses"], st)).sum();
+        let mut t = n(base, st) + cb + gb + n(&s["race_json"], st) + n(&s["bonuses_json"], st);
         if with_bonus && t > max { t = max; }
         if n(base, st) > max { warnings.push(format!("{st} base ({}) supera el máximo de {max}.", n(base, st))); }
         if n(base, st) < 1 { warnings.push(format!("{st} no puede ser menor que 1.")); }
         spent += n(base, st) - n(p, "stat_inicial");
+        if t < 1 { warnings.push(format!("{st} queda en {t}: así no puede tirar su dado.")); }
         class_b.insert(st.into(), json!(cb));
+        gene_b.insert(st.into(), json!(gb));
         total.insert(st.into(), json!(t));
     }
     let level = n(&s, "level");
@@ -98,12 +102,37 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     }
     let xp = n(&s, "xp");
     let xp_level = p["experiencia"].as_array().map(|a| a.iter().filter(|x| x.as_i64().unwrap_or(i64::MAX) <= xp).count() as i64 - 1).unwrap_or(0).max(0);
-    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "total": total, "points": points, "spent": spent,
-        "hp": n(&json!(total), "Constitución") * n(p, "vida_por_constitucion"), "xp_level": xp_level,
+    // Un rasgo puede cambiar cuánta vida da cada punto de Constitución (Inestabilidad Morfológica).
+    let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
+    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "total": total, "points": points, "spent": spent,
+        "hp": n(&json!(total), "Constitución") * life, "xp_level": xp_level,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {
     let start = current(op.conn())?["personaje"]["stat_inicial"].clone();
     let stats: Map<String, Value> = STATS.iter().map(|s| (s.to_string(), start.clone())).collect();
     op.put("sheets", json!({"character_id": character, "stats_json": stats}))
+}
+
+/// Crea un personaje completo según la ficha: persona, perfil, hoja, clase inicial y origen de su trama.
+/// Es una sola operación, así que se deshace de una vez.
+pub fn new_character(op: &Op, a: &Value) -> Res<String> {
+    let t = |k: &str| a[k].as_str().unwrap_or("").trim().to_string();
+    let name = t("name");
+    if name.is_empty() { return err("Escribe el nombre del personaje."); }
+    let id = op.put("entities", json!({"kind": "personaje", "name": name, "summary": t("summary")}))?;
+    let mut profile = json!({"character_id": id});
+    for k in ["race", "age", "occupation", "personality", "biography"] { profile[k] = json!(t(k)); }
+    op.put("profiles", profile)?;
+    let sheet = new_sheet(op, &id)?;
+    let mut row = json!({"id": sheet});
+    for k in ["race_json", "genes_json"] { if !a[k].is_null() { row[k] = a[k].clone(); } }
+    op.put("sheets", row)?;
+    if let Some(class) = a["class_id"].as_str().filter(|x| !x.is_empty()) {
+        let Some(tier) = store::list(op.conn(), "class_tiers", &json!({"class_id": class, "tier": 0}), None)?.pop() else { return err("Esa clase no tiene pasiva inicial.") };
+        op.put("sheet_tiers", json!({"sheet_id": sheet, "tier_id": tier["id"], "level": 0}))?;
+    }
+    if !t("image").is_empty() { op.put("portraits", json!({"character_id": id, "image": t("image")}))?; }
+    op.put("blocks", json!({"character_id": id, "kind": "origen", "state": "ocurrido", "title": format!("Origen de {name}")}))?;
+    Ok(id)
 }

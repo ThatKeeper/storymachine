@@ -4,14 +4,14 @@ use crate::{err, Res};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql")];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// Tablas que la interfaz puede leer y escribir de forma genérica.
 pub const EDITABLE: &[&str] = &[
     "documents", "entities", "profiles", "branches", "events", "event_participants", "facts", "knowledge",
     "memories", "relationships", "contradictions", "classes", "class_tiers", "sheets", "sheet_tiers",
-    "stories", "chapters", "scenes", "scene_cast", "scene_facts", "discord_posts", "discord_parts",
+    "stories", "chapters", "scenes", "scene_cast", "scene_facts", "discord_posts", "discord_parts", "portraits", "blocks", "block_links",
 ];
 const READABLE: &[&str] = &["sections", "proposals", "rulesets", "rolls", "encounters", "ai_runs"];
 
@@ -244,7 +244,10 @@ pub fn undo(conn: &mut Connection, op_id: Option<&str>) -> Res<String> {
     let rows = query(&tx, "SELECT tbl,row_id,before_json,after_json FROM audit WHERE op_id=?1 ORDER BY seq DESC", &[Sql::Text(op.clone())])?;
     for r in &rows {
         let (t, id) = (r["tbl"].as_str().unwrap(), r["row_id"].as_str().unwrap());
-        if get(&tx, t, id)?.unwrap_or(Value::Null) != r["after_json"] {
+        // Se comparan los campos que existían entonces: una versión posterior puede haber añadido columnas.
+        let now = get(&tx, t, id)?;
+        let same = match (&now, r["after_json"].as_object()) { (None, None) => true, (Some(n), Some(a)) => a.iter().all(|(k, v)| n[k.as_str()] == *v), _ => false };
+        if !same {
             return err(format!("«{label}» no se puede deshacer: hay cambios posteriores sobre lo mismo. Deshaz antes esos cambios."));
         }
         if r["before_json"].is_null() { raw_del(&tx, t, id)? } else { raw_put(&tx, t, &r["before_json"])? }

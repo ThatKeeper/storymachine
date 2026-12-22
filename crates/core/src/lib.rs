@@ -148,6 +148,36 @@ impl App {
             "rules.get" => store::must(&c, "rulesets", rules::ID)?,
             "rules.save" => { let op = Op::begin(&mut c, "Cambiar reglas")?; rules::save(&op, &a["definition"])?; op.commit()?; Value::Null }
             "sheet.create" => { let op = Op::begin(&mut c, "Crear ficha")?; let id = rules::new_sheet(&op, s(a, "character_id")?)?; op.commit()?; json!(id) }
+            "character.create" => {
+                if !a["image"].is_null() { validate(&c, "portraits", &json!({"image": a["image"]}))?; }
+                let op = Op::begin(&mut c, "Crear personaje")?; let id = rules::new_character(&op, a)?; op.commit()?; json!(id)
+            }
+            // Todos los personajes con lo que muestra la galería.
+            "characters" => {
+                let mut out = store::query(&c, "SELECT e.id,e.name,e.summary,e.status,p.race,p.occupation,i.image,s.id AS sheet_id,s.level FROM entities e LEFT JOIN profiles p ON p.character_id=e.id LEFT JOIN portraits i ON i.character_id=e.id LEFT JOIN sheets s ON s.character_id=e.id WHERE e.kind='personaje' AND e.status<>'descartado' ORDER BY s.id IS NULL, e.updated_at DESC, e.name", &[])?;
+                for r in &mut out {
+                    let Some(id) = r["sheet_id"].as_str().map(String::from) else { continue };
+                    let v = rules::sheet(&c, &id)?;
+                    let mut names: Vec<Value> = vec![];
+                    for t in v["owned"].as_array().unwrap() { if !names.contains(&t["class_name"]) { names.push(t["class_name"].clone()); } }
+                    (r["total"], r["hp"], r["classes"]) = (v["total"].clone(), v["hp"].clone(), json!(names));
+                }
+                json!(out)
+            }
+            // Varias filas en un solo paso del historial (mover una rama entera, crear un bloque ya unido).
+            "save.many" => {
+                let rows = a["rows"].as_array().ok_or("Falta «rows».")?;
+                let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Cambio"))?;
+                let mut out = vec![];
+                for r in rows {
+                    let t = s(r, "table")?;
+                    if !store::EDITABLE.contains(&t) { return err("Tabla no permitida."); }
+                    validate(op.conn(), t, &r["row"])?;
+                    out.push(op.put(t, r["row"].clone())?);
+                }
+                op.commit()?;
+                json!(out)
+            }
             "sheet.view" => rules::sheet(&c, s(a, "id")?)?,
             "roll" => roll(&mut c, a)?,
             "challenge" => challenge(&mut c, a)?,
@@ -210,9 +240,18 @@ impl App {
 
 /// Comprobaciones que la base de datos no puede expresar.
 fn validate(c: &Connection, t: &str, row: &Value) -> Res<()> {
-    let key = match t { "entities" | "branches" | "classes" => "name", "facts" => "statement", "memories" => "summary", "events" | "stories" | "chapters" | "scenes" | "discord_posts" => "title", _ => "" };
+    let key = match t { "entities" | "branches" | "classes" => "name", "facts" => "statement", "memories" => "summary", "events" | "stories" | "chapters" | "scenes" | "discord_posts" | "blocks" => "title", _ => "" };
     if !key.is_empty() && row.get(key).is_some_and(|v| v.as_str().is_none_or(|x| x.trim().is_empty())) { return err("Escribe un nombre o un texto antes de guardar."); }
     if t == "documents" && ["content", "hash", "path"].iter().any(|k| row.get(k).is_some()) { return err("El documento original no se modifica desde aquí."); }
+    if t == "portraits" && row["image"].as_str().is_none_or(|x| x.len() > 600_000 || !["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) { return err("Esa imagen no se puede usar como retrato."); }
+    if t == "block_links" && row.get("from_id").is_some() {
+        let (from, to) = (row["from_id"].as_str().unwrap_or(""), row["to_id"].as_str().unwrap_or(""));
+        let (f, g) = (store::must(c, "blocks", from)?, store::must(c, "blocks", to)?);
+        if f["character_id"] != g["character_id"] || row["character_id"] != f["character_id"] { return err("Los dos bloques deben ser del mismo personaje."); }
+        // La trama avanza: seguir las ramas desde el destino nunca debe volver al inicio.
+        let loops: i64 = c.query_row("WITH RECURSIVE r(id) AS (SELECT ?1 UNION SELECT l.to_id FROM block_links l JOIN r ON l.from_id=r.id) SELECT count(*) FROM r WHERE id=?2", [to, from], |r| r.get(0))?;
+        if loops > 0 { return err("Esa unión haría que la historia volviera sobre sí misma."); }
+    }
     if t == "branches" {
         let (id, mut p) = (row["id"].as_str().unwrap_or(""), row["parent_id"].as_str().map(String::from));
         if row.get("parent_id").is_some() && id == "principal" && p.is_some() { return err("La línea principal no puede depender de otra."); }

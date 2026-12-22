@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { fold } from '../codice'
-import { act, remove, type Row, save, useData, useDraft } from '../api'
-import { Confirm, DayPick, dayText, Dialog, Empty, Field, go, KINDS, Load, Num, opts, Page, Pick, Saved, STATS, Status, Text, useCalendar, useEntities } from '../ui'
+import { remove, type Row, save, useData, useDraft } from '../api'
+import { Confirm, DayPick, dayText, Dialog, Empty, Field, go, KINDS, Load, Num, opts, Page, Pick, Saved, Status, Text, useCalendar, useEntities } from '../ui'
 import { Source } from './Canon'
 import { useRaces } from './Codex'
 
-const canonOpts: [string, string][] = [['borrador', 'Borrador'], ['canon', 'Canon'], ['rumor', 'Rumor'], ['descartado', 'Descartado']]
+export const canonOpts: [string, string][] = [['borrador', 'Borrador'], ['canon', 'Canon'], ['rumor', 'Rumor'], ['descartado', 'Descartado']]
 const KNOW: Record<string, string> = { sabe: 'Lo sabe', sospecha: 'Lo sospecha', cree_falso: 'Cree otra cosa', olvido: 'Lo olvidó', ignora: 'No lo sabe' }
 
 export function World({ id, sub }: { id?: string; sub?: string }) {
@@ -14,22 +14,25 @@ export function World({ id, sub }: { id?: string; sub?: string }) {
   const [q, setQ] = useState('')
   const [add, setAdd] = useState<Row>()
   if (!data) return <div className="page"><Load error={error} /></div>
-  if (id) { const e = data.find((x) => x.id === id); return e ? <Entity key={id} e={e} tab={sub} /> : <Page title="Ficha"><Empty title="Esta ficha ya no existe"><a href="#/mundo">Volver al mundo</a></Empty></Page> }
+  if (id) { const e = data.find((x) => x.id === id); return e?.kind === 'personaje' ? <Moved to={`personajes/${id}${sub ? `/${({ rol: 'hoja', ficha: 'perfil', sucesos: 'trama' } as Row)[sub] ?? sub}` : ''}`} /> : e ? <Entity key={id} e={e} tab={sub} /> : <Page title="Ficha"><Empty title="Esta ficha ya no existe"><a href="#/mundo">Volver al mundo</a></Empty></Page> }
   if (sub === 'hechos') return <Facts />
   const rows = data.filter((e) => (!kind || e.kind === kind) && (!q || (e.name + e.aliases_json.join(' ')).toLowerCase().includes(q.toLowerCase())))
   return <Page title="Fichas del mundo" intro="Personajes, deidades, lugares y todo lo que existe en Arkenadia." actions={<><a className="button" href="#/mundo//hechos">Hechos y secretos</a><button className="primary" onClick={() => setAdd({ kind: kind || 'personaje', name: '', summary: '' })}>Crear ficha</button></>}>
     <div className="toolbar"><div className="chips" role="group" aria-label="Tipo de ficha"><button aria-pressed={!kind} onClick={() => setKind('')}>Todo</button>{Object.entries(KINDS).map(([k, t]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{t} {data.filter((e) => e.kind === k).length}</button>)}</div><input aria-label="Filtrar por nombre" placeholder="Filtrar por nombre" value={q} onChange={(e) => setQ(e.target.value)} /></div>
     {!data.length ? <Empty title="El mundo está vacío">Revisa las propuestas de tu lore en la <a href="#/bandeja">bandeja</a> o crea la primera ficha.</Empty> : !rows.length ? <Empty title="Ninguna ficha coincide">Cambia el filtro.</Empty>
-      : <ul className="index">{rows.map((e) => <li key={e.id} className={`edge ${e.status}`}><a href={`#/mundo/${e.id}`}><strong>{e.name}</strong><small>{KINDS[e.kind]}</small><span>{e.summary}</span><Status s={e.status} /></a></li>)}</ul>}
+      : <ul className="index">{rows.map((e) => <li key={e.id} className={`edge ${e.status}`}><a href={`#/${e.kind === 'personaje' ? 'personajes' : 'mundo'}/${e.id}`}><strong>{e.name}</strong><small>{KINDS[e.kind]}</small><span>{e.summary}</span><Status s={e.status} /></a></li>)}</ul>}
     {add && <Dialog title="Ficha nueva" onClose={() => setAdd(undefined)}><Pick label="Tipo" value={add.kind} options={Object.entries(KINDS)} onChange={(v) => setAdd({ ...add, kind: v })} /><Text label="Nombre" value={add.name} onChange={(v) => setAdd({ ...add, name: v })} /><Text label="Resumen" rows={3} value={add.summary} onChange={(v) => setAdd({ ...add, summary: v })} />
-      <button className="primary" onClick={async () => { const r = await save('entities', add, `Crear ${add.name}`); if (r) { setAdd(undefined); go(`mundo/${r.id}`) } }}>Crear ficha</button></Dialog>}
+      <button className="primary" onClick={async () => { const r = await save('entities', add, `Crear ${add.name}`); if (r) { setAdd(undefined); go(`${r.kind === 'personaje' ? 'personajes' : 'mundo'}/${r.id}`) } }}>Crear ficha</button></Dialog>}
   </Page>
 }
 
+/** Los personajes tienen su propia sección; los enlaces antiguos siguen valiendo. */
+function Moved({ to }: { to: string }) { useEffect(() => location.replace(`#/${to}`), [to]); return <div className="page"><Load /></div> }
+
 function Entity({ e, tab = 'ficha' }: { e: Row; tab?: string }) {
   const { draft, set, state } = useDraft('entities', e, `Editar ${e.name}`)
-  const isChar = ['personaje', 'deidad'].includes(e.kind)
-  const tabs: [string, string][] = [['ficha', 'Ficha'], ...(isChar ? [['sabe', 'Qué sabe'], ['recuerdos', 'Recuerdos']] as [string, string][] : []), ['relaciones', 'Relaciones'], ['sucesos', 'Sucesos'], ...(e.kind === 'personaje' ? [['rol', 'Hoja de rol']] as [string, string][] : [])]
+  const isChar = e.kind === 'deidad'
+  const tabs: [string, string][] = [['ficha', 'Ficha'], ...(isChar ? [['sabe', 'Qué sabe'], ['recuerdos', 'Recuerdos']] as [string, string][] : []), ['relaciones', 'Relaciones'], ['sucesos', 'Sucesos']]
   return <Page title={draft.name || 'Sin nombre'} intro={<span className="row"><a href="#/mundo">Fichas</a><span>{KINDS[e.kind]}</span><Status s={e.status} /><Source id={e.section_id} /></span>} actions={<><Saved s={state} /><Confirm ask="Borrar ficha y sus datos" onYes={() => { void remove('entities', e.id, `Borrar ${e.name}`); go('mundo') }}>Borrar</Confirm></>}>
     <div className="tabs" role="tablist">{tabs.map(([k, t]) => <a role="tab" key={k} aria-selected={tab === k} href={`#/mundo/${e.id}/${k}`}>{t}</a>)}</div>
     {tab === 'ficha' && <div className="cols wide-left"><div>
@@ -43,12 +46,11 @@ function Entity({ e, tab = 'ficha' }: { e: Row; tab?: string }) {
     {tab === 'recuerdos' && <Memories id={e.id} />}
     {tab === 'relaciones' && <Relations id={e.id} name={e.name} />}
     {tab === 'sucesos' && <EntityEvents id={e.id} />}
-    {tab === 'rol' && <Sheet character={e.id} />}
   </Page>
 }
 
 const PROFILE: [string, string, number][] = [['personality', 'Personalidad', 3], ['wants', 'Qué desea', 2], ['fears', 'Qué teme', 2], ['limits', 'Qué no haría nunca', 2], ['voice', 'Cómo habla', 2], ['biography', 'Historia', 6]]
-function Profile({ id, name }: { id: string; name: string }) {
+export function Profile({ id, name }: { id: string; name: string }) {
   const { data } = useData<Row[]>('list', { table: 'profiles', where: { character_id: id } })
   if (!data) return null
   return data[0] ? <ProfileForm row={data[0]} name={name} /> : <button onClick={() => void save('profiles', { character_id: id }, `Perfil de ${name}`)}>Añadir perfil de personaje</button>
@@ -60,7 +62,7 @@ function ProfileForm({ row, name }: { row: Row; name: string }) {
     {PROFILE.map(([k, l, r]) => <Text key={k} label={l} rows={r} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</section>
 }
 
-function Knows({ id, name }: { id: string; name: string }) {
+export function Knows({ id, name }: { id: string; name: string }) {
   const cal = useCalendar()
   const [day, setDay] = useState<number | null>(null)
   const branches = useData<Row[]>('list', { table: 'branches' }).data ?? []
@@ -99,7 +101,7 @@ function Facts() {
   </Page>
 }
 
-function Memories({ id }: { id: string }) {
+export function Memories({ id }: { id: string }) {
   const cal = useCalendar()
   const { data } = useData<Row[]>('list', { table: 'memories', where: { character_id: id } })
   const events = useData<Row[]>('list', { table: 'events' }).data ?? []
@@ -113,7 +115,7 @@ function Memories({ id }: { id: string }) {
 }
 
 const DIMS: [string, string][] = [['trust', 'Confianza'], ['affection', 'Afecto'], ['respect', 'Respeto'], ['fear', 'Temor']]
-function Relations({ id, name }: { id: string; name: string }) {
+export function Relations({ id, name }: { id: string; name: string }) {
   const all = useEntities()
   const { data } = useData<Row[]>('list', { table: 'relationships' })
   const [to, setTo] = useState('')
@@ -142,29 +144,3 @@ function EntityEvents({ id }: { id: string }) {
   return rows.length ? <ul className="index">{rows.map((e) => <li key={e.id} className={`edge ${e.status}`}><a href="#/cronologia"><strong>{e.title}</strong><small>{e.day == null ? e.date_label : dayText(cal, e.day)}</small><span>{e.description}</span><Status s={e.status} /></a></li>)}</ul> : <Empty title="No participa en ningún suceso">Añádelo desde la <a href="#/cronologia">cronología</a>.</Empty>
 }
 
-const COINS: [string, number][] = [['platino', 1e6], ['oro', 1e4], ['plata', 100], ['cobre', 1]]
-function Sheet({ character }: { character: string }) {
-  const { data } = useData<Row[]>('list', { table: 'sheets', where: { character_id: character } })
-  if (!data) return <Load />
-  return data[0] ? <SheetForm row={data[0]} /> : <Empty title="Este personaje no tiene hoja de rol"><button className="primary" onClick={() => void act('sheet.create', { character_id: character })}>Crear hoja de nivel 0</button></Empty>
-}
-function SheetForm({ row }: { row: Row }) {
-  const { draft, set, state } = useDraft('sheets', row, 'Hoja de rol')
-  const { data: v, error } = useData('sheet.view', { id: row.id })
-  const max = useData('rules.get').data?.definition_json.personaje.nivel_maximo ?? 20
-  const [pick, setPick] = useState(false)
-  const [money, setMoney] = useState<Record<string, number>>({})
-  useEffect(() => { let m = draft.money as number; const o: Record<string, number> = {}; for (const [k, n] of COINS) { o[k] = Math.floor(m / n); m -= o[k] * n } setMoney(o) }, [draft.money])
-  if (!v) return <Load error={error} />
-  return <><div className="row between"><div className="vital"><strong>{v.hp}</strong> de vida <span>Nivel {draft.level}</span><span>{v.spent} de {v.points} puntos repartidos</span></div><Saved s={state} /></div>
-    {v.warnings.length > 0 && <ul className="warnings">{v.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
-    <table className="stats"><thead><tr><th>Estadística</th><th>Base</th><th>Clases</th><th>Otros</th><th>Total</th></tr></thead><tbody>{STATS.map((s) => <tr key={s}><th scope="row">{s}</th><td><input type="number" aria-label={`${s} base`} min={1} value={draft.stats_json[s]} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) set({ stats_json: { ...draft.stats_json, [s]: Math.trunc(e.target.valueAsNumber) } }) }} /></td><td>{v.class_bonus[s] ? `+${v.class_bonus[s]}` : ''}</td><td><input type="number" aria-label={`${s}, otros bonos`} value={draft.bonuses_json[s] ?? 0} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) set({ bonuses_json: { ...draft.bonuses_json, [s]: Math.trunc(e.target.valueAsNumber) } }) }} /></td><td><b>{v.total[s]}</b></td></tr>)}</tbody></table>
-    <div className="cols four"><Num label="Nivel" min={0} max={max} value={draft.level} onChange={(n) => set({ level: Math.min(max, Math.max(0, n)) })} /><Field2 label="Experiencia" value={draft.xp} next={v.next_xp} onChange={(n) => set({ xp: n })} /></div>
-    <fieldset className="field"><legend>Dinero</legend><div className="row tight">{COINS.map(([k, n]) => <label key={k} className="coin">{k}<input type="number" min={0} value={money[k] ?? 0} onChange={(e) => { const m = { ...money, [k]: Math.max(0, Math.trunc(e.target.valueAsNumber || 0)) }; set({ money: COINS.reduce((a, [c, x]) => a + (m[c] ?? 0) * x, 0) }); void n }} /></label>)}</div></fieldset>
-    <section><div className="row between"><h2>Clases</h2><button onClick={() => setPick(true)}>Añadir clase o tier</button></div>
-      {!v.owned.length && <p className="muted">Empieza por la pasiva de una clase base.</p>}
-      {v.owned.map((t: Row) => <details key={t.link_id} className="tier"><summary><span>Nivel {t.level}</span><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : 'Pasiva'}{t.action && `, ${t.action.toLowerCase()}`}{t.cooldown ? `, recarga ${t.cooldown}` : ''}</small></summary><p className="pre">{t.body}</p><button className="quiet" onClick={() => void remove('sheet_tiers', t.link_id, `Quitar ${t.name}`)}>Quitar</button></details>)}</section>
-    <Text label="Inventario" rows={5} value={draft.inventory} onChange={(x) => set({ inventory: x })} /><Text label="Notas de rol" rows={3} value={draft.notes} onChange={(x) => set({ notes: x })} />
-    {pick && <Dialog title="Añadir clase o tier" onClose={() => setPick(false)} wide><p className="muted">Los requisitos se comparan con tus estadísticas base. Puedes añadir uno aunque no los cumplas; la hoja te avisará.</p><ul className="index">{v.available.map(({ tier: t, missing: m }: Row) => <li key={t.id}><button onClick={async () => { if (await save('sheet_tiers', { sheet_id: row.id, tier_id: t.id, level: t.tier === 0 && !v.owned.length ? 0 : draft.level }, `Añadir ${t.name}`, `${t.name} añadido.`)) setPick(false) }}><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : t.base ? 'Clase base' : 'Subclase'}</small><span>{t.body.split('\n').slice(t.tier ? 1 : 0).join(' ')}</span><small className={m.length ? 'warn' : 'good'}>{m.length ? `Falta ${m.join(' y ')}` : 'Cumples los requisitos'}</small></button></li>)}</ul></Dialog>}</>
-}
-const Field2 = ({ label, value, next, onChange }: { label: string; value: number; next: number | null; onChange: (n: number) => void }) => <div><Num label={label} min={0} value={value} onChange={onChange} />{next != null && <small className="muted">Siguiente nivel: {next.toLocaleString('es')}</small>}</div>

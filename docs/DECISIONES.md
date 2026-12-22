@@ -20,11 +20,16 @@
 - **D-14** Razas, bestiario y genética se leen de los documentos copiados del vault, sin reescribirlos. Los mundos ya creados reciben los documentos que les falten, sin tocar lo demás.
 - **D-15** Un solo aspecto, negro y oro, con la estructura de Prisma. Se retiraron Zafiro y Disordia.
 
+- **D-16** Los personajes tienen sección propia, con creador, hoja y trama. Las fichas rápidas de «Mundo» siguen sirviendo para personajes secundarios.
+- **D-17** La trama de un personaje son bloques unidos, siempre hacia delante. Es independiente de la cronología: un bloque solo pasa a ella cuando el autor lo pide.
+
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
 - El tope de 50 se aplica a la estadística base, no a los bonos.
 - Los requisitos de clase se comparan con la estadística base; los desafíos usan el total.
 - La defensa máxima suma 1d de Fuerza y no se acumula.
+- Los bonos de raza y genética se suman al total, no a la estadística base, así que no cuentan para requisitos ni para el tope de 50.
+- Los Puntos de Rasgo sobrantes se avisan pero no se bloquean: el documento prohíbe superar 0 y a la vez permite gastarlos más adelante por narración.
 - El laboratorio solo ataca y defiende: sin movimiento, esquives ni habilidades de clase.
 
 ## Sin automatizar
