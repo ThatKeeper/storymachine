@@ -31,6 +31,7 @@
 - **D-24** (autor) Las fotos de lo que sale de los documentos se guardan en un almacén de Vercel y las ve todo el que entra. Cambiarlas exige una clave (`CLAVE_FOTOS`), porque la web es pública. Las de personajes y fichas propias se quedan en el navegador de cada uno.
 - **D-25** (autor) El equipo se añade pegando la ficha de Discord o con un asistente. Lo que siempre se aplica («+1d5 a carisma», «+10 de vida») se suma solo; lo que depende de la situación se muestra y se aplica a mano. Los límites de armas, escudos y ranuras avisan, no bloquean.
 - **D-26** (autor) Los dados iguales se juntan (1d5+3+1d5 se escribe y se tira como 2d5+3) y las pasivas de clase que siempre se aplican entran en el dado: Guerrero, Vanguardia y Dominio Arcano (Arconte T4). Se leen del texto de la clase. Las que dependen de la situación se listan, no se suman.
+- **D-27** (autor) La Constitución que da lo puesto no suma vida, solo defensa; sí la suman la base, raza, clases y genética, y los efectos que dicen «vida máxima». La calidad de una pieza importada puede ir a la estadística que se elija.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -38,7 +39,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Los requisitos de clase se comparan con la estadística base; los desafíos usan el total.
 - La defensa máxima suma 1d de Fuerza y no se acumula.
 - Los bonos fijos no forman parte de la base, así que no cuentan para requisitos ni para el tope de 50.
-- La vida, los modificadores de desafío y la iniciativa usan base más bonos. El crítico y la pifia miran solo el dado.
+- Los modificadores de desafío y la iniciativa usan base más bonos; la vida, lo mismo salvo el equipo. El crítico y la pifia miran solo el dado.
 - Los daños Psíquico y Sagrado ignoran los bonos fijos de Constitución, como dicen los documentos. Contundente y Perforante reducen solo el dado de Constitución.
 - Los Puntos de Rasgo sobrantes se avisan pero no se bloquean: el documento prohíbe superar 0 y a la vez permite gastarlos más adelante por narración.
 - Un dado de equipo («+1d5 a carisma») se suma a cualquier tirada de esa estadística en la hoja y al atacar o defender con ella, no a los desafíos.

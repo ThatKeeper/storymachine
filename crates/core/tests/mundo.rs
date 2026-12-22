@@ -564,7 +564,7 @@ fn el_equipo_puesto_suma_en_la_hoja_y_llega_al_combate() {
         {"id": "g", "kind": "arma", "name": "Guardada", "on": false, "stats": ["Fuerza"], "bonuses": {"Fuerza": 9}}]);
     t.save("sheets", json!({"id": id, "stats_json": {"Fuerza": 20, "Constitución": 10, "Inteligencia": 5, "Arcano": 5, "Carisma": 20, "Destreza": 5}, "gear_json": gear}));
     let v = t.ok("sheet.view", json!({"id": id}));
-    assert_eq!((&v["total"]["Carisma"], &v["dice"]["Carisma"], &v["total"]["Fuerza"], &v["hp"]), (&json!(23), &json!("1d5"), &json!(20), &json!(11 * 5 + 10)));
+    assert_eq!((&v["total"]["Carisma"], &v["dice"]["Carisma"], &v["total"]["Fuerza"], &v["hp"]), (&json!(23), &json!("1d5"), &json!(20), &json!(10 * 5 + 10)));
     let e = t.ok("combat.create", json!({"title": "Prueba"}));
     t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
     let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();

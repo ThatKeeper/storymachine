@@ -163,10 +163,13 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let xp_level = p["experiencia"].as_array().map(|a| a.iter().filter(|x| x.as_i64().unwrap_or(i64::MAX) <= xp).count() as i64 - 1).unwrap_or(0).max(0);
     // Un rasgo puede cambiar cuánta vida da cada punto de Constitución (Inestabilidad Morfológica).
     let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
-    let hp = n(&json!(total), "Constitución") * life + gear.iter().map(|i| n(i, "life")).sum::<i64>();
-    if hp < 1 { warnings.push(format!("Constitución queda en {}: así no tiene vida.", n(&json!(total), "Constitución"))); }
+    // La Constitución que da el equipo sirve para defender, no para la vida (D-27).
+    let con = n(&json!(total), "Constitución") - n(&json!(item_b), "Constitución") - n(&json!(gear_b), "Constitución");
+    let extra: i64 = gear.iter().map(|i| n(i, "life")).sum();
+    let hp = con * life + extra;
+    if hp < 1 { warnings.push(format!("Constitución queda en {con}: así no tiene vida.")); }
     Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "gear_bonus": gear_b, "dice": dice, "class_dice": class_d, "bonus": bonus, "total": total, "points": points, "spent": spent,
-        "hp": hp, "xp_level": xp_level, "main_levels": at,
+        "hp": hp, "hp_parts": {"points": con, "each": life, "gear": extra}, "xp_level": xp_level, "main_levels": at,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
 }
 /// Pasivas de clase que siempre se suman a las tiradas de una estadística: (estadística, dado o número, clase).

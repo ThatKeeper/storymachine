@@ -124,6 +124,7 @@ export const mineralsFor = (g: Gear, things: Thing[]): Mineral[] => { const t = 
 export function pieceNotes(g: Gear, things: Thing[]): string[] {
   const t = typeOf(g), out: string[] = [], n = slotsOf(g), names = g.minerals.map((m) => fold(m.name)).filter(Boolean), can = mineralsFor(g, things), who = g.name || 'La pieza'
   if (!t) return [`${who}: falta elegir el tipo para calcular su tirada.`]
+  if (!g.stat) out.push(`${who}: elige a qué estadística suma su calidad.`)
   if (names.length > n) out.push(`${who} lleva ${names.length} minerales y tiene ${n} ranuras.`)
   if (new Set(names).size < names.length) out.push(`${who} repite un mineral, y no se puede.`)
   for (const m of g.minerals) if (things.some((x) => x.group === 'Minerales' && fold(x.name) === fold(m.name)) && !can.some((x) => fold(x.name) === fold(m.name))) out.push(`${m.name} no se usa en ${t.kind === 'arma' ? `armas de ${t.stats.join(' + ')}` : t.name.toLowerCase()}.`)

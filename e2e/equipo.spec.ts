@@ -51,7 +51,7 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await page.getByRole('button', { name: 'Quitarse Daga' }).click(); await expect(page.locator('.warnings')).toHaveCount(0)
 
   await expect(page.locator('.tab-body .saved').first()).toHaveText('Guardado'); await page.goto(url); await page.reload()
-  await expect(page.locator('.attrs li', { hasText: 'Carisma' }).locator('.die')).toHaveText('1d5+3+1d5'); await expect(page.locator('.hero-level')).toContainText('55 de vida')
+  await expect(page.locator('.attrs li', { hasText: 'Carisma' }).locator('.die')).toHaveText('1d5+3+1d5'); await expect(page.locator('.hero-level')).toContainText('35 de vida')
   await expect(page.locator('.worn-list li')).toHaveCount(2)
   const final = (n: string) => page.locator('.final li').filter({ has: page.getByRole('heading', { name: n, exact: true }) })
   await expect(final('Carisma')).toContainText('2d5+3De 5 a 13+3 Ocarina del Bosque, +1d5 Ocarina del Bosque'); await expect(final('Fuerza')).toContainText('1d5De 1 a 5Solo la base')
@@ -70,5 +70,12 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await d.getByLabel('Nombre').fill('Hacha'); await d.getByLabel('Tipo', { exact: true }).selectOption('fuerza'); await d.getByLabel('Ranura 1').selectOption('propio'); await d.getByLabel('Efecto 1').fill('+1d5 al arma')
   await expect(d.locator('.gear-roll')).toHaveText('3d5+1'); await expect(d.locator('.gear-out .gear-sum')).toHaveText('+1 Fuerza, +1d5 al atacar')
   await d.getByRole('button', { name: 'Guardar pieza' }).click()
+
+  // Una joya no dice a qué suma: se elige al importarla y se cambia después desde su tarjeta.
+  await page.getByRole('button', { name: 'Pegar ficha de Discord' }).click(); await d.getByLabel('Ficha').fill('Nombre: Anillo\nTipo de Arma: Joyería\nCalidad: Épica')
+  await expect(d.locator('.post')).toContainText('elige a qué estadística'); await d.getByLabel('El +3 de su calidad suma a').selectOption('Destreza'); await expect(d.locator('.gear-sum')).toHaveText('+3 Destreza')
+  await d.getByRole('button', { name: 'Añadir pieza' }).click()
+  const ring = page.locator('.post.worn', { hasText: 'Anillo' }); await ring.getByLabel('El +3 de su calidad suma a').selectOption('Arcano'); await expect(ring.locator('.gear-sum')).toHaveText('+3 Arcano')
+  await page.goto(url); await expect(final('Arcano')).toContainText('1d5+3'); await expect(final('Constitución')).toContainText('Vida 35: 5 × 5 +10 del equipo')
   expect(errors).toEqual([])
 })
