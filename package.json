@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "nucleo": "cargo run -p sm-devserver -- .datos-dev",
+    "nucleo": "scripts/nucleo-web.sh",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "test": "cargo test --workspace",
@@ -18,12 +18,15 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/zilla-slab": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
+    "@vercel/functions": "^4.0.7",
+    "fflate": "^0.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

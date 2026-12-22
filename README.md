@@ -1,31 +1,40 @@
 # STORYMACHINE (nombre provisional)
 
-Aplicación de escritorio para Windows con la que escribir y dirigir partidas en Arkenadia. Todo se guarda en tu equipo, en un único archivo (`mundo.arkenadia`).
+Página web para escribir y dirigir partidas en Arkenadia. El mundo se guarda en tu navegador, no en un servidor, y se puede descargar como un único archivo `.arkenadia`.
 
-## Instalar en Windows
+## Publicar en Vercel
 
-1. En GitHub, abre **Actions**, elige **Instalador de Windows** y pulsa **Run workflow**.
-2. Cuando termine, descarga `STORYMACHINE-instalador` y ejecuta el `.exe`.
+1. En [vercel.com/new](https://vercel.com/new), importa este repositorio. `vercel.json` ya trae la configuración.
+2. Antes de desplegar, añade la variable de entorno `CLAVE_ACCESO` con una contraseña de 12 caracteres o más. Protege toda la web, incluidos los documentos; sin ella no se abre.
+3. Despliega. Al entrar, el navegador pide usuario (pon cualquiera) y contraseña.
 
-El instalador no está firmado, así que Windows SmartScreen puede avisar: «Más información» y «Ejecutar de todas formas».
+Después, cada cambio en `main` se publica solo.
 
-## Usar Claude
+## Tus datos
 
-Es opcional. La aplicación ejecuta el Claude Code instalado en tu equipo (`claude -p`) con tu propia sesión; no pide ni guarda claves. Instálalo, ejecuta `claude` una vez para iniciar sesión y actívalo en la pantalla Claude. Antes de cada consulta puedes ver el texto exacto que se enviará.
+- Cada navegador tiene su propio mundo. Para pasar de uno a otro: Ajustes, **Descargar mundo**, y allí **Elegir archivo para abrir**.
+- Descárgalo con frecuencia: borrar los datos del navegador borra también el mundo y sus copias.
+- Solo puede estar abierta en una pestaña a la vez.
+
+## Claude
+
+Opcional. La aplicación prepara la consulta con el contexto justo, tú la copias a claude.ai y pegas la respuesta. No usa claves ni envía nada por su cuenta.
+
+## Versión de escritorio
+
+Sigue disponible para Windows y usa el mismo archivo. En GitHub, **Actions**, **Instalador de Windows**, **Run workflow**. Ahí Claude funciona directamente a través de Claude Code.
 
 ## Desarrollar
 
-Hacen falta Node 22 y Rust estable.
-
 | Orden | Qué hace |
 |---|---|
-| `npm ci` | Instala dependencias |
-| `npm run tauri dev` | Abre la aplicación de escritorio |
+| `npm ci` y `npm run dev` | Abre la web en `127.0.0.1:1420` |
+| `npm run nucleo` | Recompila el núcleo para el navegador (necesario tras tocar `crates/` o `contenido/`) |
 | `cargo test` | Pruebas del núcleo |
-| `npm run e2e` | Recorrido completo en un navegador, con un mundo desechable |
+| `npm run e2e` | Recorrido completo sobre la web compilada |
 
-- `crates/core`: mundo, reglas, combate, importación, copias y Claude. No depende de la interfaz.
-- `src-tauri`: la ventana. `src`: la interfaz. `crates/devserver`: el núcleo en `127.0.0.1` solo para desarrollo.
-- `contenido`: documentos originales de Arkenadia y sus reglas en datos.
+- `crates/core`: mundo, reglas, combate e importación. `crates/web`: su puerta al navegador.
+- `src`: la interfaz. `src/nucleo`: el núcleo ya compilado, porque Vercel no tiene Rust.
+- `middleware.ts`: la contraseña. `src-tauri`: la ventana de escritorio.
 
 Lee [docs/DECISIONES.md](docs/DECISIONES.md) para las interpretaciones de reglas y [docs/DISENO.md](docs/DISENO.md) para la interfaz.

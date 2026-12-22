@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { act, call, remove, type Row, save, toast, useData, useDraft } from '../api'
+import { WEB } from '../web'
 import { Confirm, DayPick, Dialog, Empty, go, Load, opts, Page, Pick, Saved, Text, useEntities } from '../ui'
 import { newStory } from './Home'
 
@@ -72,8 +73,17 @@ export function Ask({ args, result }: { args: Row; result: (r: Row) => React.Rea
   const key = JSON.stringify(args)
   useEffect(() => { setPrev(undefined); setOut(undefined) }, [key])
   if (st && !st.settings.enabled) return <p className="note">Claude está desactivado. <a href="#/claude">Actívalo aquí</a>; todo lo demás funciona sin él.</p>
-  return <><div className="row"><button disabled={busy} onClick={() => void call<string>('ai.preview', args).then(setPrev, (e: Error) => toast(e.message, true))}>Ver qué se enviará</button><button className="primary" disabled={busy} onClick={async () => { setBusy(true); const r = await act('ai.run', args); setBusy(false); if (r) setOut(r) }}>{busy ? 'Claude está respondiendo…' : 'Enviar a Claude'}</button></div>
-    {prev && <details open><summary>Se enviarán {prev.length.toLocaleString('es')} caracteres</summary><pre className="preview">{prev}</pre></details>}{out && <div className="answer">{result(out)}</div>}</>
+  return <><div className="row"><button disabled={busy} onClick={() => void call<string>('ai.preview', args).then(setPrev, (e: Error) => toast(e.message, true))}>{WEB ? 'Preparar consulta' : 'Ver qué se enviará'}</button>{!WEB && <button className="primary" disabled={busy} onClick={async () => { setBusy(true); const r = await act('ai.run', args); setBusy(false); if (r) setOut(r) }}>{busy ? 'Claude está respondiendo…' : 'Enviar a Claude'}</button>}</div>
+    {WEB && prev && <Paste prompt={prev} args={args} onDone={setOut} />}
+    {prev && <details open={!WEB}><summary>{WEB ? 'La consulta tiene' : 'Se enviarán'} {prev.length.toLocaleString('es')} caracteres</summary><pre className="preview">{prev}</pre></details>}{out && <div className="answer">{result(out)}</div>}</>
+}
+
+/** En la web, la consulta se copia a claude.ai y la respuesta se pega de vuelta: sin claves y con tu propia cuenta. */
+function Paste({ prompt, args, onDone }: { prompt: string; args: Row; onDone: (r: Row) => void }) {
+  const [text, setText] = useState('')
+  return <ol className="paste"><li><button className="primary" onClick={() => navigator.clipboard.writeText(prompt).then(() => toast('Consulta copiada.'), () => toast('No se pudo copiar. Ábrela abajo y cópiala a mano.', true))}>Copiar consulta</button></li>
+    <li>Pégala en una <a href="https://claude.ai/new" target="_blank" rel="noreferrer">conversación nueva de Claude</a>.</li>
+    <li><Text label="Pega aquí la respuesta" rows={6} value={text} onChange={setText} /><button disabled={!text.trim()} onClick={async () => { const r = await act('ai.record', { ...args, output: text }); if (r) onDone(r) }}>Usar respuesta</button></li></ol>
 }
 
 const PART: Record<string, string> = { pendiente: 'Sin enviar', enviado: 'Enviado, esperando al staff', aprobado: 'Aprobado', rechazado: 'Necesita cambios' }

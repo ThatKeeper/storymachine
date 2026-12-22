@@ -1,7 +1,13 @@
 [workspace]
-members = ["crates/core", "crates/devserver", "src-tauri"]
-default-members = ["crates/core", "crates/devserver"]
+members = ["crates/core", "crates/web", "src-tauri"]
+default-members = ["crates/core", "crates/web"]
 resolver = "2"
 
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1

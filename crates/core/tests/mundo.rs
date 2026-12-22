@@ -314,3 +314,39 @@ fn tablas_internas_protegidas() {
         ("save", json!({"table": "entities", "row": {"kind": "otro", "name": "x"}}))] { t.no(c, a); }
     let _ = Rng(1);
 }
+
+#[test]
+fn mundo_en_memoria_va_y_vuelve_entre_web_y_escritorio() {
+    let t = T::new();
+    t.ok("save", json!({"table": "entities", "row": {"kind": "personaje", "name": "Aria"}}));
+    // Un archivo del escritorio (WAL) se abre en el navegador y al revés.
+    let name = t.ok("backup.create", json!({}));
+    let mut file = std::fs::read(t.app.dir.join("copias").join(name.as_str().unwrap())).unwrap();
+    (file[18], file[19]) = (2, 2);
+    let web = App::from_bytes(Some(&file)).unwrap();
+    let before = web.changes();
+    web.call("list", &json!({"table": "entities"})).unwrap();
+    assert_eq!(web.changes(), before, "leer no cuenta como cambio");
+    web.call("save", &json!({"table": "entities", "row": {"kind": "personaje", "name": "Borin"}})).unwrap();
+    assert!(web.changes() > before);
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join(sm_core::DB), web.to_bytes().unwrap()).unwrap();
+    let back = App::open(d.path()).unwrap();
+    assert_eq!(back.call("list", &json!({"table": "entities"})).unwrap().as_array().unwrap().len(), 2);
+    assert!(App::from_bytes(Some(&[7; 500])).is_err());
+    let mut broken = file.clone();
+    broken.truncate(9000);
+    assert!(App::from_bytes(Some(&broken)).is_err());
+}
+
+#[test]
+fn respuesta_pegada_se_registra_y_solo_propone() {
+    let t = T::new();
+    let a = json!({"task": "preguntar", "question": "¿Quién es Talah?", "output": "La vida."});
+    assert!(t.app.call("ai.record", &a).is_err(), "desactivado por defecto");
+    let mut s = t.ok("ai.status", json!({}))["settings"].clone();
+    s["enabled"] = json!(true);
+    t.ok("ai.settings", json!({"settings": s}));
+    assert_eq!(t.ok("ai.record", a)["output"], "La vida.");
+    assert_eq!(t.ok("list", json!({"table": "ai_runs"})).as_array().unwrap().len(), 1);
+}

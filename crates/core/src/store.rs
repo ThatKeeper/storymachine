@@ -3,7 +3,6 @@
 use crate::{err, Res};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
-use std::path::Path;
 
 const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql")];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -21,11 +20,27 @@ pub fn now() -> String {
 }
 pub fn new_id() -> String { uuid::Uuid::new_v4().to_string() }
 
-pub fn open(path: &Path) -> Res<Connection> {
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open(path: &std::path::Path) -> Res<Connection> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+/// Abre en memoria el contenido de un archivo `.arkenadia`, o un mundo vacío.
+pub fn open_bytes(bytes: Option<&[u8]>) -> Res<Connection> {
+    let mut conn = Connection::open_in_memory()?;
+    if let Some(b) = bytes {
+        if b.len() < 100 || !b.starts_with(b"SQLite format 3\0") { return err(crate::backup::BAD); }
+        let mut b = b.to_vec();
+        // Un archivo de escritorio usa diario WAL (cabecera 2,2), que no existe en memoria.
+        (b[18], b[19]) = (1, 1);
+        conn.deserialize_read_exact("main", &b[..], b.len(), false).map_err(|_| crate::backup::BAD)?;
+        crate::backup::verify(&conn)?;
+    }
+    conn.pragma_update(None, "foreign_keys", "ON")?;
     migrate(&conn)?;
     Ok(conn)
 }
@@ -56,7 +71,7 @@ pub fn columns(conn: &Connection, tbl: &str) -> Res<Vec<String>> {
 /// Ejecuta una consulta y devuelve filas JSON; las columnas `*_json` llegan ya interpretadas.
 pub fn query(conn: &Connection, sql: &str, args: &[Sql]) -> Res<Vec<Value>> {
     let mut st = conn.prepare_cached(sql)?;
-    let names: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+    let names: Vec<String> = st.column_names().map(|s| s.to_string()).collect();
     let mut rows = st.query(params_from_iter(args.iter()))?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {

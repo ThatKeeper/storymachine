@@ -11,7 +11,7 @@ pub mod text;
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
-use std::{path::{Path, PathBuf}, sync::{Mutex, MutexGuard}};
+use std::{path::PathBuf, sync::{Mutex, MutexGuard}};
 use store::Op;
 
 pub const DB: &str = "mundo.arkenadia";
@@ -44,7 +44,8 @@ fn s<'a>(a: &'a Value, k: &str) -> Res<&'a str> { a[k].as_str().ok_or_else(|| Er
 
 impl App {
     /// Abre (o crea) el mundo guardado en `dir`.
-    pub fn open(dir: &Path) -> Res<Self> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open(dir: &std::path::Path) -> Res<Self> {
         std::fs::create_dir_all(dir)?;
         let mut conn = store::open(&dir.join(DB))?;
         docs::seed(&mut conn)?;
@@ -52,20 +53,34 @@ impl App {
         backup::daily(&app)?;
         Ok(app)
     }
+    /// Abre un mundo en memoria (navegador). Sin datos, crea uno nuevo.
+    pub fn from_bytes(bytes: Option<&[u8]>) -> Res<Self> {
+        let mut conn = store::open_bytes(bytes)?;
+        docs::seed(&mut conn)?;
+        Ok(App { dir: PathBuf::new(), conn: Mutex::new(conn) })
+    }
+    pub fn to_bytes(&self) -> Res<Vec<u8>> { Ok(self.lock().serialize("main")?.to_vec()) }
+    pub fn changes(&self) -> u64 { self.lock().total_changes() as u64 }
     pub fn lock(&self) -> MutexGuard<'_, Connection> { self.conn.lock().unwrap_or_else(|p| p.into_inner()) }
 
     /// Punto de entrada único para la ventana de escritorio y las pruebas.
     pub fn call(&self, cmd: &str, a: &Value) -> Res<Value> {
         match cmd {
+            #[cfg(not(target_arch = "wasm32"))]
             "ai.run" => return ai::run(self, a),
+            "ai.record" => return ai::pasted(self, a),
+            #[cfg(not(target_arch = "wasm32"))]
             "backup.restore" => return Ok(json!(backup::restore(self, s(a, "name")?)?)),
+            #[cfg(not(target_arch = "wasm32"))]
             "backup.list" => return Ok(json!(backup::list(self)?)),
+            #[cfg(not(target_arch = "wasm32"))]
             "export" => return Ok(json!(backup::export(self)?)),
             _ => {}
         }
         let mut c = self.lock();
         let branch = a["branch"].as_str().unwrap_or("principal");
         Ok(match cmd {
+            #[cfg(not(target_arch = "wasm32"))]
             "backup.create" => json!(backup::create(self, &c, "manual")?),
             "list" => json!(store::list(&c, s(a, "table")?, &a["where"], a["order"].as_str())?),
             "get" => { let t = s(a, "table")?; if t == "meta" || t == "audit" { return err("Tabla no permitida."); } store::must(&c, t, s(a, "id")?)? }
@@ -178,7 +193,11 @@ impl App {
             "discord.save" => discord_save(&mut c, a)?,
             "ai.status" => ai::status(&c)?,
             "ai.settings" => { ai::save_settings(&c, &a["settings"])?; ai::status(&c)? }
+            #[cfg(not(target_arch = "wasm32"))]
             "ai.preview" => json!(ai::build(&c, a)?),
+            // En la web la consulta se copia a mano, así que lleva dentro las instrucciones.
+            #[cfg(target_arch = "wasm32")]
+            "ai.preview" => json!(format!("{}\n\n{}", ai::SYSTEM, ai::build(&c, a)?)),
             "prefs.get" => store::meta_get(&c, "preferencias")?.unwrap_or(json!({})),
             "prefs.set" => { store::meta_set(&c, "preferencias", &a["value"])?; Value::Null }
             "diagnostics" => json!({"version": env!("CARGO_PKG_VERSION"), "schema": store::user_version(&c)?, "folder": self.dir, "integrity": c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?}),

@@ -114,5 +114,10 @@ test('todas las pantallas cargan sin errores en los tres aspectos', async () => 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${t}/${r} desborda`).toBe(true)
     }
   }
-  expect(errors.filter((e) => !e.includes('400'))).toEqual([])
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const r of ['inicio', 'mundo', 'escritura', 'combate', 'dados', 'reglas', 'ajustes']) {
+    await page.goto(`/#/${r}`); await expect(page.locator('main h1').first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `móvil/${r} desborda`).toBe(true)
+  }
+  expect(errors).toEqual([])
 })

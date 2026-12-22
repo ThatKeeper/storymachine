@@ -14,6 +14,10 @@
 - **D-06** Las fichas y documentos marcados como privados no se envían a Claude.
 - **D-08** Los avisos (requisitos, continuidad, puntos de más) informan, no bloquean.
 
+- **D-11** La aplicación principal es una web en Vercel. El núcleo corre en el navegador y el mundo se guarda en IndexedDB; el servidor solo entrega la aplicación. No hay sincronización entre equipos.
+- **D-12** Los documentos van dentro de la aplicación, así que toda la web exige contraseña y se niega a abrir sin ella.
+- **D-13** En la web, Claude se usa copiando y pegando en claude.ai, porque una web no puede acceder a Claude Code.
+
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
 - El tope de 50 se aplica a la estadística base, no a los bonos.

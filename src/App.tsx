@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react'
-import { act, call, flushAll, onBus, type Row, toast, useData } from './api'
+import { act, call, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
 import { Empty, go } from './ui'
 import { Home } from './views/Home'
 import { Contradictions, Documents, Inbox, Soon, Timeline } from './views/Canon'
@@ -53,11 +53,13 @@ export function App() {
       else if (e.key === 'z' && !e.shiftKey && !typing) { e.preventDefault(); void undo() }
     }
     const hide = () => { if (document.visibilityState === 'hidden') void flushAll() }
-    addEventListener('hashchange', h); addEventListener('keydown', k); document.addEventListener('visibilitychange', hide)
+    // Cerrar la pestaña con texto a medio guardar pide confirmación.
+    const leave = (e: BeforeUnloadEvent) => { if (unsaved()) { void flushAll(); e.preventDefault() } }
+    addEventListener('beforeunload', leave); addEventListener('hashchange', h); addEventListener('keydown', k); document.addEventListener('visibilitychange', hide)
     const off = onBus('toast', (e) => setMsg({ ...(e as CustomEvent).detail, n: Date.now() }))
     let close = () => {}
     if (isTauri()) void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async () => { await flushAll() })).then((f) => { close = f })
-    return () => { removeEventListener('hashchange', h); removeEventListener('keydown', k); document.removeEventListener('visibilitychange', hide); off(); close() }
+    return () => { removeEventListener('beforeunload', leave); removeEventListener('hashchange', h); removeEventListener('keydown', k); document.removeEventListener('visibilitychange', hide); off(); close() }
   }, [])
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(undefined), msg.bad ? 7000 : 3500); return () => clearTimeout(t) }, [msg])
   const [route = 'inicio', id, sub] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
