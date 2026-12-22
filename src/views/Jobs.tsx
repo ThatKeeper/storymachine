@@ -41,7 +41,7 @@ export function Jobs({ id }: { id?: string }) {
   if (id) {
     if (!j) return <Gone what="Trabajos" back="trabajos" />
     const makes = data.things.filter((t) => t.job === j.name)
-    return <Thread back={['trabajos', 'Trabajos']} title={j.name} tags={[JOB_STATE[j.state]]}>
+    return <Thread photo={`trabajos/${j.slug}`} back={['trabajos', 'Trabajos']} title={j.name} tags={[JOB_STATE[j.state]]}>
       {j.about && <Block title="Descripción"><p>{j.about}</p></Block>}
       {j.state !== 'completo' && <Block title="Lo que falta"><p>{j.state === 'citado' ? 'Los documentos lo nombran, pero no traen su ficha.' : 'Los documentos no traen todos sus requisitos, bonos y encargos.'} Con el mismo formato que Artesano, su ficha aparecerá aquí al importar el documento.</p></Block>}
       {j.tiers.length > 0 && <Block title="Tiers"><Steps job={j} /></Block>}
@@ -52,12 +52,12 @@ export function Jobs({ id }: { id?: string }) {
   }
   const groups = Object.values(JOB_STATE)
   return <Page title="Trabajos" intro="Los oficios que aparecen en tus documentos, con lo que se sabe de cada uno."><Forum groups={groups} filters={[{ name: 'Estado', all: 'Todos', values: groups }]} none="Ningún trabajo coincide"
-    posts={data.jobs.map((x): Post => ({ key: x.slug, href: `#/trabajos/${x.slug}`, title: x.name, text: x.about || x.tool, group: JOB_STATE[x.state], tags: [JOB_STATE[x.state]], foot: x.tiers.slice(1).map((t) => t.name).join(', '), count: x.gigs.length ? `${x.gigs.length} encargos` : undefined }))} /></Page>
+    posts={data.jobs.map((x): Post => ({ key: x.slug, href: `#/trabajos/${x.slug}`, photo: `trabajos/${x.slug}`, title: x.name, text: x.about || x.tool, group: JOB_STATE[x.state], tags: [JOB_STATE[x.state]], foot: x.tiers.slice(1).map((t) => t.name).join(', '), count: x.gigs.length ? `${x.gigs.length} encargos` : undefined }))} /></Page>
 }
 
 /* ---------- Catálogo ---------- */
 export const KIND_NAME: Record<Kind, string> = { objeto: 'Objetos', escaramuza: 'Escaramuzas', magia: 'Magias', requiem: 'Réquiems', otro: 'Otros' }
-export const thingPost = (t: Thing, action?: ReactNode): Post => ({ key: t.slug, title: t.name, text: t.about, tags: [...new Set([...(action ? [] : [KIND_NAME[t.kind]]), t.group, ...(t.kind === 'requiem' ? [`Tier ${t.level}`] : t.job ? [t.job] : [])])], body: t.facts.length ? <Facts rows={t.facts} /> : undefined, foot: t.job ? `${t.job}, tier ${t.level}` : undefined, action })
+export const thingPost = (t: Thing, action?: ReactNode): Post => ({ key: t.slug, photo: `catalogo/${t.slug}`, title: t.name, text: t.about, tags: [...new Set([...(action ? [] : [KIND_NAME[t.kind]]), t.group, ...(t.kind === 'requiem' ? [`Tier ${t.level}`] : t.job ? [t.job] : [])])], body: t.facts.length ? <Facts rows={t.facts} /> : undefined, foot: t.job ? `${t.job}, tier ${t.level}` : undefined, action })
 export const groupsOf = (ts: Thing[]) => [...new Set(ts.map((t) => t.group))]
 export function Things() {
   const { data, error } = useCatalog()

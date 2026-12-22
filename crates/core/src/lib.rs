@@ -100,8 +100,34 @@ impl App {
                 if t == "branches" && id == "principal" { return err("La línea principal no se puede borrar."); }
                 let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Borrado"))?;
                 op.del(t, id)?;
+                // Las fotos de una ficha o un documento se van con él.
+                if let Some(at) = match t { "entities" => Some("mundo"), "documents" => Some("documentos"), _ => None } {
+                    for p in store::query(op.conn(), "SELECT id FROM photos WHERE key=?1", &[format!("{at}/{id}").into()])? { op.del("photos", s(&p, "id")?)?; }
+                }
                 op.commit()?;
                 Value::Null
+            }
+            "photo.list" => json!(store::query(&c, "SELECT p.id,p.position,f.image,f.thumb FROM photos p JOIN photo_files f ON f.photo_id=p.id WHERE p.key=?1 ORDER BY p.position,p.created_at", &[s(a, "key")?.to_string().into()])?),
+            // Una miniatura por entrada; un personaje sin fotos usa su retrato.
+            "photo.covers" => {
+                let mut out = serde_json::Map::new();
+                for sql in ["SELECT 'mundo/'||character_id AS key, image AS thumb FROM portraits", "SELECT p.key,f.thumb FROM photos p JOIN photo_files f ON f.photo_id=p.id ORDER BY p.position DESC,p.created_at DESC"] {
+                    for r in store::query(&c, sql, &[])? { out.insert(s(&r, "key")?.to_string(), r["thumb"].clone()); }
+                }
+                Value::Object(out)
+            }
+            "photo.add" => {
+                let (key, files) = (s(a, "key")?.trim(), a["files"].as_array().filter(|f| !f.is_empty()).ok_or("Falta «files».")?);
+                if key.is_empty() { return err("Falta «key»."); }
+                for f in files { if !picture(&f["image"]) || !picture(&f["thumb"]) { return err("Esa imagen no se puede usar."); } }
+                let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Añadir fotos"))?;
+                let last: i64 = op.conn().query_row("SELECT coalesce(max(position),-1) FROM photos WHERE key=?1", [key], |r| r.get(0))?;
+                for (i, f) in files.iter().enumerate() {
+                    let id = op.put("photos", json!({"key": key, "position": last + 1 + i as i64}))?;
+                    op.put("photo_files", json!({"photo_id": id, "image": f["image"], "thumb": f["thumb"]}))?;
+                }
+                op.commit()?;
+                Value::Bool(true)
             }
             "undo" => json!(store::undo(&mut c, a["op_id"].as_str())?),
             "history" => json!(store::history(&c, a["limit"].as_i64().unwrap_or(100))?),
@@ -246,13 +272,15 @@ impl App {
     }
 }
 
+fn picture(v: &Value) -> bool { v.as_str().is_some_and(|x| x.len() <= 600_000 && ["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) }
+
 /// Comprobaciones que la base de datos no puede expresar.
 fn validate(c: &Connection, t: &str, row: &Value) -> Res<()> {
     let key = match t { "entities" | "branches" | "classes" => "name", "facts" => "statement", "memories" => "summary", "events" | "stories" | "chapters" | "scenes" | "discord_posts" | "blocks" => "title", _ => "" };
     if !key.is_empty() && row.get(key).is_some_and(|v| v.as_str().is_none_or(|x| x.trim().is_empty())) { return err("Escribe un nombre o un texto antes de guardar."); }
     if t == "documents" && ["content", "hash", "path"].iter().any(|k| row.get(k).is_some()) { return err("El documento original no se modifica desde aquí."); }
     if t == "sheet_tiers" { rules::can_take(c, row)?; }
-    if t == "portraits" && row["image"].as_str().is_none_or(|x| x.len() > 600_000 || !["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) { return err("Esa imagen no se puede usar como retrato."); }
+    if t == "portraits" && !picture(&row["image"]) { return err("Esa imagen no se puede usar como retrato."); }
     if t == "block_links" && row.get("from_id").is_some() {
         let (from, to) = (row["from_id"].as_str().unwrap_or(""), row["to_id"].as_str().unwrap_or(""));
         let (f, g) = (store::must(c, "blocks", from)?, store::must(c, "blocks", to)?);

@@ -109,13 +109,13 @@ export function Documents({ id, sub }: { id?: string; sub?: string }) {
     if (r) { const n = (s: string) => r.filter((x) => x.state === s).length; toast(`${n('nuevo')} nuevos, ${n('actualizado')} actualizados, ${n('igual')} sin cambios.`) }
   }
   if (!data) return <div className="page"><Load error={error} /></div>
-  if (doc) return <Thread back={['documentos', 'Documentos']} title={doc.title} tags={[folder(doc)]} side={blocks.length > 1 && <Block title="Bloques" note={`${blocks.length}`}><Toc items={blocks.map(([s]): [string, string] => [`s-${s.id}`, s.heading])} /></Block>}>
+  if (doc) return <Thread photo={`documentos/${doc.id}`} back={['documentos', 'Documentos']} title={doc.title} tags={[folder(doc)]} side={blocks.length > 1 && <Block title="Bloques" note={`${blocks.length}`}><Toc items={blocks.map(([s]): [string, string] => [`s-${s.id}`, s.heading])} /></Block>}>
     <div className="row end doc-acts"><Pick label="Uso" value={doc.status} options={['borrador', 'canon', 'referencia', 'obsoleto'].map((s) => [s, STATUS[s]])} onChange={(v) => void save('documents', { id: doc.id, status: v }, `Uso de ${doc.title}`)} />
         <label className="check"><input type="checkbox" checked={!!doc.private} onChange={(e) => void save('documents', { id: doc.id, private: e.target.checked ? 1 : 0 }, `Privacidad de ${doc.title}`)} />Privado: no enviar a Claude</label><button className="quiet" onClick={() => setRaw(!raw)}>{raw ? 'Vista limpia' : 'Texto original'}</button></div>
     {raw ? <pre>{full?.content}</pre> : blocks.map(([s, ...rest]) => <Block key={s.id} id={`s-${s.id}`} title={s.heading}><div className={s.id === sub ? 'hit' : ''}>{s.body && <Prose>{s.body}</Prose>}</div>{rest.map((x) => <section key={x.id} id={`s-${x.id}`} className={x.id === sub ? 'hit' : ''}><h3>{x.heading}</h3>{x.body && <Prose>{x.body}</Prose>}</section>)}</Block>)}</Thread>
   const groups = [...new Set(data.map(folder))]
   return <Page title="Documentos" intro="Copias de tus archivos. Los originales no se modifican." actions={<><label className="button">Importar archivos<input className="hidden" type="file" multiple accept=".md,.txt" onChange={(e) => { void files(e.target.files); e.target.value = '' }} /></label><label className="button">Importar carpeta<input className="hidden" type="file" multiple {...{ webkitdirectory: '' }} onChange={(e) => { void files(e.target.files); e.target.value = '' }} /></label></>}>
-    <Forum groups={groups} filters={[{ name: 'Carpeta', all: `Todos ${data.length}`, values: groups }]} none="Ningún documento coincide" posts={data.map((d): Post => ({ key: d.id, href: `#/documentos/${d.id}`, title: d.title, group: folder(d), tags: [folder(d)], foot: STATUS[d.status], count: d.private ? 'Privado' : undefined }))} />
+    <Forum groups={groups} filters={[{ name: 'Carpeta', all: `Todos ${data.length}`, values: groups }]} none="Ningún documento coincide" posts={data.map((d): Post => ({ key: d.id, href: `#/documentos/${d.id}`, photo: `documentos/${d.id}`, title: d.title, group: folder(d), tags: [folder(d)], foot: STATUS[d.status], count: d.private ? 'Privado' : undefined }))} />
   </Page>
 }
 

@@ -18,6 +18,10 @@ Después, cada cambio en `main` se publica solo.
 - **Del lore:** los personajes que salen de los documentos quedan aparte y solo muestran lo que allí se cuenta.
 - **Trama:** acontecimientos y ramas como bloques que se arrastran. Tira del rombo de un bloque para continuar la historia o unirlo con otro.
 
+## Fotos
+
+Razas, criaturas, rasgos, clases, trabajos, objetos, fichas y documentos admiten varias fotos; la primera es la portada. Se reducen al subirlas y se guardan en tu mundo, en este navegador.
+
 ## Tus datos
 
 - Quien visita la web ve los documentos incluidos, nunca tu mundo: cada navegador tiene el suyo.

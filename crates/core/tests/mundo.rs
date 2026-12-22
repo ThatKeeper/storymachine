@@ -437,7 +437,7 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     let me = t.person("Aria");
     let id = t.ok("sheet.create", json!({"character_id": me}));
     t.save("sheets", json!({"id": id, "level": 3}));
-    t.app.lock().execute_batch("DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
+    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
         ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore;
         UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json') WHERE tbl='sheets';
         PRAGMA user_version=1;").unwrap();
@@ -487,7 +487,7 @@ fn los_personajes_del_lore_se_distinguen_y_los_objetos_puestos_suman_aparte() {
     assert_eq!((&who(&id)["lore"], &who(&json!(me))["lore"]), (&json!(1), &json!(0)));
     assert!(!t.ok("home", json!({}))["characters"].as_array().unwrap().iter().any(|c| c["id"] == id));
     // Un mundo anterior a esta versión reconoce los suyos al abrirse.
-    t.app.lock().execute_batch("ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
+    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let all = app.call("list", &json!({"table": "entities"})).unwrap();
     assert_eq!(all.as_array().unwrap().iter().filter(|e| e["lore"] == 1).map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![id]);
@@ -528,4 +528,27 @@ fn las_clases_principales_van_cada_cinco_niveles_y_las_subclases_siguen_a_la_suy
     // Quitar la principal no borra nada: se avisa.
     t.ok("delete", json!({"table": "sheet_tiers", "id": link}));
     assert!(t.ok("sheet.view", json!({"id": id}))["warnings"].to_string().contains("Borracho es subclase de Guerrero"));
+}
+
+#[test]
+fn las_fotos_de_cada_entrada_se_ordenan_se_borran_y_se_deshacen() {
+    let t = T::new();
+    let pic = |x: &str| json!({"image": format!("data:image/webp;base64,{x}"), "thumb": format!("data:image/webp;base64,m{x}")});
+    let add = |k: &str, f: Vec<Value>| t.ok("photo.add", json!({"key": k, "files": f}));
+    let of = |k: &str| t.ok("photo.list", json!({"key": k})).as_array().unwrap().clone();
+    let cover = |k: &str| t.ok("photo.covers", json!({}))[k].clone();
+    add("razas/elfos", vec![pic("A"), pic("B")]); add("razas/elfos", vec![pic("C")]); add("bestiario/grifo", vec![pic("G")]);
+    assert_eq!((of("razas/elfos").len(), cover("razas/elfos"), cover("bestiario/grifo")), (3, pic("A")["thumb"].clone(), pic("G")["thumb"].clone()));
+    // Cambiar la portada es solo un número: la imagen no se copia al historial.
+    t.ok("save", json!({"table": "photos", "row": {"id": of("razas/elfos")[2]["id"], "position": -1}}));
+    assert_eq!((cover("razas/elfos"), &of("razas/elfos")[0]["image"]), (pic("C")["thumb"].clone(), &pic("C")["image"]));
+    t.ok("delete", json!({"table": "photos", "id": of("razas/elfos")[0]["id"]}));
+    assert_eq!((of("razas/elfos").len(), cover("razas/elfos")), (2, pic("A")["thumb"].clone()));
+    t.ok("undo", json!({})); assert_eq!(cover("razas/elfos"), pic("C")["thumb"]);
+    // Ni enlaces externos ni SVG, y todo o nada.
+    t.no("photo.add", json!({"key": "razas/elfos", "files": [pic("D"), {"image": "https://x.y/z.png", "thumb": ""}]})); assert_eq!(of("razas/elfos").len(), 3);
+    let me = t.person("Aria"); let k = format!("mundo/{}", me);
+    add(&k, vec![pic("R")]);
+    t.ok("delete", json!({"table": "entities", "id": me})); assert!(of(&k).is_empty());
+    t.ok("undo", json!({})); assert_eq!(of(&k).len(), 1);
 }

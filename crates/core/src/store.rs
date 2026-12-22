@@ -4,14 +4,14 @@ use crate::{err, Res};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql"), include_str!("../migrations/004_fotos.sql")];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// Tablas que la interfaz puede leer y escribir de forma genérica.
 pub const EDITABLE: &[&str] = &[
     "documents", "entities", "profiles", "branches", "events", "event_participants", "facts", "knowledge",
     "memories", "relationships", "contradictions", "classes", "class_tiers", "sheets", "sheet_tiers",
-    "stories", "chapters", "scenes", "scene_cast", "scene_facts", "discord_posts", "discord_parts", "portraits", "blocks", "block_links",
+    "stories", "chapters", "scenes", "scene_cast", "scene_facts", "discord_posts", "discord_parts", "portraits", "blocks", "block_links", "photos",
 ];
 const READABLE: &[&str] = &["sections", "proposals", "rulesets", "rolls", "encounters", "ai_runs"];
 
