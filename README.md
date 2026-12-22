@@ -39,4 +39,4 @@ Sigue disponible para Windows y usa el mismo archivo. En GitHub, **Actions**, **
 
 Lee [docs/DECISIONES.md](docs/DECISIONES.md) para las interpretaciones de reglas y [docs/DISENO.md](docs/DISENO.md) para la interfaz.
 
-Los commits de este repositorio van firmados por ThatKeeper: con el plan gratuito, Vercel solo publica desde un repositorio privado los commits del dueño de la cuenta.
+Los commits de `main` van firmados por ThatKeeper: con el plan gratuito, Vercel solo publica desde un repositorio privado los commits del dueño de la cuenta.
