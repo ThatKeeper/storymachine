@@ -1,0 +1,19 @@
+╔═══════ ≪ •❈• ≫ ═══════╗
+    __**FICHA DE ARMA/ARMADURA**__
+╚═══════ ≪ •❈• ≫ ═══════╝
+╔══════════════════╗
+➤ **__``Creado en:``__** [Boost](https://discord.com/channels/1440527123163910237/1454174712832721053/1489797308202618921) 
+
+➤ **__``Nombre:``__** Ocarina del Bosque
+ ▰▱▰▱▰▱▰▱▰▱▰▱▰▱
+➤ **__``Tipo de Arma:``__** Musical (Aereofono)
+
+➤ **__``Descripción:``__**
+➣ **Una vieja ocarina hecha de madera con ligeras decoraciones ornamentales**
+▰▱▰▱▰▱▰▱▰▱▰▱▰▱
+### ➤__**``Calidad:``**__ Epica +3 a carisma
+➤ __**``Minerales``**__
+➣ **Patocita** ``+1d5 a carisma``
+➣ **Auralyx** ``Al sanar a alguien +1d5 de sanacion a uno mismo (1 vez por turno)``
+╚══════════════════╝
+### __**Imagen de referencia:**__

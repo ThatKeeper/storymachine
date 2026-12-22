@@ -3,9 +3,11 @@ import { type Row, toast, useDraft } from '../api'
 import { type Kind, limits, SPELLS, type Thing } from '../catalogo'
 import { fold, type Pair } from '../codice'
 import { BAGS, COINS, coins, sign } from '../ficha'
+import type { Gear } from '../equipo'
 import { Block, Forum } from '../foro'
 import { Dialog, Field, Load, Num, Pick, Saved, STATS, Text } from '../ui'
 import { Facts, useCatalog } from './Codex'
+import { GearBlock } from './Gear'
 import { groupsOf, KIND_NAME, thingPost } from './Jobs'
 
 type Power = { id: string; kind: Kind; name: string; tag: string; text: string; facts: Pair[]; on: boolean }
@@ -19,10 +21,10 @@ const blank = (kind: Kind): Power => ({ id: crypto.randomUUID(), kind, name: '',
 
 /** Todo lo que el personaje ha ido consiguiendo: mochila, escaramuzas, magias, réquiems y lo demás. */
 export function Obtained({ row, v, name }: { row: Row; v: Row; name: string }) {
-  const { draft, set, state } = useDraft('sheets', row, 'Hoja de rol')
+  const { draft, set, state, flush } = useDraft('sheets', row, 'Hoja de rol')
   const cat = useCatalog().data
   const [add, setAdd] = useState<Kind>(), [edit, setEdit] = useState<Power>(), [item, setItem] = useState<number>()
-  const powers = draft.powers_json as Power[], items = draft.items_json as Row[]
+  const powers = draft.powers_json as Power[], items = draft.items_json as Row[], gear = draft.gear_json as Gear[], stored = gear.filter((g) => !g.on).length
   const lim = limits(v.total, powers, v.owned.map((t: Row) => t.class_name))
   const put = (p: Power) => set({ powers_json: powers.some((x) => x.id === p.id) ? powers.map((x) => (x.id === p.id ? p : x)) : [...powers, p] })
   const change = (i: number, p: Row) => { const a = Array.from({ length: Math.max(items.length, i + 1) }, (_, j) => items[j] ?? { name: '', qty: 1 }); a[i] = { ...a[i], ...p }; while (a.length && !a.at(-1)!.name) a.pop(); set({ items_json: a }) }
@@ -38,7 +40,8 @@ export function Obtained({ row, v, name }: { row: Row; v: Row; name: string }) {
   return <><div className="row between sheet-top"><p className="muted">Los avisos informan de lo que dicen las reglas; nunca te impiden guardar.</p><Saved s={state} /></div>
     {lim.notes.length > 0 && <ul className="warnings">{lim.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     <div className="thread">
-      <Block title="Objetos" note={`${items.filter((x) => x.name).length} de ${draft.bag} huecos`}><div className="row"><button className="primary" onClick={() => setAdd('objeto')}>Añadir objeto</button></div><Bag draft={draft} set={set} change={change} onOpen={setItem} /></Block>
+      <GearBlock gear={gear} set={(g) => { set({ gear_json: g }); void flush() }} stats={draft.stats_json} v={v} name={name} things={cat?.things} />
+      <Block title="Objetos" note={`${items.filter((x) => x.name).length + stored} de ${draft.bag} huecos`}><div className="row"><button className="primary" onClick={() => setAdd('objeto')}>Añadir objeto</button></div><Bag draft={draft} set={set} change={change} onOpen={setItem} stored={stored} /></Block>
       {(['escaramuza', 'magia', 'requiem', 'otro'] as const).map((k) => { const mine = powers.filter((p) => p.kind === k), [plus, on, off, none] = ONE[k]; return <Block key={k} title={KIND_NAME[k]} note={count[k] ?? (mine.length || undefined)}>
         <div className="row"><button onClick={() => (k === 'escaramuza' || k === 'requiem' ? setAdd(k) : setEdit(blank(k)))}>{plus}</button>{k === 'magia' && lim.spells.some((s) => s.charges) && <small>Cargas por combate: {lim.spells.filter((s) => s.charges).map((s) => `${s.name} ${s.charges < 0 ? 'sin límite' : s.charges}`).join(', ')}.</small>}</div>
         {!mine.length ? <p className="muted">{none}</p> : <ul className="forum">{mine.map((p) => <li key={p.id}><article className={p.on ? 'post worn' : 'post'}>{p.tag && <span className="tags"><span>{k === 'requiem' ? p.tag.replace('T', 'Tier ') : p.tag}</span></span>}<strong className="post-title">{p.name}</strong>{p.text && <span className="pre">{p.text}</span>}{p.facts.length > 0 && <Facts rows={p.facts} />}
@@ -71,11 +74,12 @@ function ItemForm({ it, known, onClose, onSave }: { it: Row; known?: Thing; onCl
     <div className="row"><button className="primary" disabled={!d.name.trim()} onClick={() => onSave({ ...d, name: d.name.trim(), bonuses: Object.fromEntries(Object.entries(d.bonuses).filter(([, n]) => n)) })}>Guardar objeto</button>{it.name && <button className="quiet" onClick={() => onSave({ name: '', qty: 1, note: '', bonuses: {}, on: false })}>Vaciar hueco</button>}</div></Dialog>
 }
 
-function Bag({ draft, set, change, onOpen }: { draft: Row; set: (p: Row) => void; change: (i: number, p: Row) => void; onOpen: (i: number) => void }) {
+function Bag({ draft, set, change, onOpen, stored }: { stored: number; draft: Row; set: (p: Row) => void; change: (i: number, p: Row) => void; onOpen: (i: number) => void }) {
   const m = coins(draft.money), items = draft.items_json as Row[], bag = BAGS.find(([n]) => n === draft.bag), n = Math.max(draft.bag, items.length)
   const bonus = (it: Row) => Object.entries((it.bonuses ?? {}) as Record<string, number>).map(([s, x]) => `${sign(x)} ${s}`).join(', ')
   return <><ul className="bag">{Array.from({ length: n }, (_, i) => { const it = items[i]; return <li key={i} className={it?.name ? (it.on ? 'full worn' : 'full') : ''}><input aria-label={`Hueco ${i + 1}`} placeholder="Vacío" value={it?.name ?? ''} onChange={(e) => change(i, { name: e.target.value })} />{it?.name && <><input type="number" min={1} aria-label={`Cantidad en el hueco ${i + 1}`} value={it.qty} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) change(i, { qty: Math.max(1, Math.trunc(e.target.valueAsNumber)) }) }} />{(it.on || bonus(it)) && <small>{[it.on && 'Puesto', bonus(it)].filter(Boolean).join(', ')}</small>}<button className="quiet" aria-label={`Detalles de ${it.name}`} onClick={() => onOpen(i)}>Detalles</button></>}</li> })}</ul>
-    {items.filter((x) => x.name).length > draft.bag && <p className="warn">Lleva más objetos que huecos.</p>}
+    {stored > 0 && <p className="muted">El equipo que no lleva puesto ocupa {stored} {stored === 1 ? 'hueco' : 'huecos'} más.</p>}
+    {items.filter((x) => x.name).length + stored > draft.bag && <p className="warn">Lleva más objetos que huecos.</p>}
     <div className="row end"><Field label="Tipo de mochila">{(id) => <select id={id} value={draft.bag} onChange={(e) => set({ bag: +e.target.value })}>{!bag && <option value={draft.bag}>{draft.bag} huecos</option>}{BAGS.map(([k, t]) => <option key={k} value={k}>{t}, {k} huecos</option>)}</select>}</Field></div>
     {bag && <small>Hasta {bag[2]} materiales iguales por hueco. El equipo ocupa un hueco entero.</small>}
     <div className="purse">{COINS.map(([k]) => <Field key={k} label={k[0].toUpperCase() + k.slice(1)}>{(id) => <input id={id} type="number" min={0} value={m[k]} onChange={(e) => { const x = { ...m, [k]: Math.max(0, Math.trunc(e.target.valueAsNumber || 0)) }; set({ money: COINS.reduce((a, [c, v]) => a + x[c] * v, 0) }) }} />}</Field>)}</div>

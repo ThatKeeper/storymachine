@@ -36,7 +36,7 @@ export function KeyDialog({ onClose, onDone }: { onClose: () => void; onDone?: (
 }
 
 /** Sube los archivos a la entrada: a la web si es de todos, o a este navegador si es propia. */
-async function upload(of: string, name: string, list: File[]) {
+export async function upload(of: string, name: string, list: File[]) {
   const all = isShared(of), files = []
   let n = 0
   for (const f of list) try { const p = await shrink(f); if (all) { await change({ op: 'añadir', key: of, ...p }); n++ } else files.push(p) } catch (e) { toast((e as Error).message, true); if (all && !(e as Error).message.startsWith('No se pudo leer')) break }

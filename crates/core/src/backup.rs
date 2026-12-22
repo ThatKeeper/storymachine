@@ -36,6 +36,10 @@ fn character(c: &Connection, id: &str) -> Res<String> {
         for (k, x) in v["total"].as_object().unwrap() { t += &format!("- {k}: {x}\n"); }
         for o in v["owned"].as_array().unwrap() { t += &format!("- Nivel {}: {}, {}\n", o["level"], o["class_name"].as_str().unwrap(), o["name"].as_str().unwrap()); }
         for g in v["sheet"]["genes_json"].as_array().unwrap_or(&vec![]) { t += &format!("- Rasgo: {}\n", g["name"].as_str().unwrap_or("")); }
+        for g in v["sheet"]["gear_json"].as_array().into_iter().flatten() {
+            let m: Vec<String> = g["minerals"].as_array().into_iter().flatten().map(|m| format!("{} ({})", m["name"].as_str().unwrap_or(""), m["text"].as_str().unwrap_or(""))).collect();
+            t += &format!("- Equipo: {}, {} {}{}{}\n", g["name"].as_str().unwrap_or(""), g["sub"].as_str().unwrap_or(""), g["quality"].as_str().unwrap_or(""), if m.is_empty() { String::new() } else { format!(". {}", m.join(", ")) }, if g["on"] == true { ", puesto" } else { "" });
+        }
         for i in v["sheet"]["items_json"].as_array().into_iter().flatten() { if let Some(x) = i["name"].as_str().filter(|x| !x.is_empty()) { t += &format!("- Objeto: {x} ({})\n", i["qty"].as_i64().unwrap_or(1)); } }
         for p in v["sheet"]["powers_json"].as_array().into_iter().flatten() { t += &format!("- Obtenido ({}): {}\n", p["kind"].as_str().unwrap_or("otro"), p["name"].as_str().unwrap_or("")); }
         t.push('\n');

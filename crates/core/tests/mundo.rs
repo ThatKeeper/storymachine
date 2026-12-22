@@ -438,8 +438,8 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     let id = t.ok("sheet.create", json!({"character_id": me}));
     t.save("sheets", json!({"id": id, "level": 3}));
     t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
-        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore;
-        UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json') WHERE tbl='sheets';
+        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore;
+        UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json') WHERE tbl='sheets';
         PRAGMA user_version=1;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let v = app.call("sheet.view", &json!({"id": id})).unwrap();
@@ -487,7 +487,7 @@ fn los_personajes_del_lore_se_distinguen_y_los_objetos_puestos_suman_aparte() {
     assert_eq!((&who(&id)["lore"], &who(&json!(me))["lore"]), (&json!(1), &json!(0)));
     assert!(!t.ok("home", json!({}))["characters"].as_array().unwrap().iter().any(|c| c["id"] == id));
     // Un mundo anterior a esta versión reconoce los suyos al abrirse.
-    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
+    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let all = app.call("list", &json!({"table": "entities"})).unwrap();
     assert_eq!(all.as_array().unwrap().iter().filter(|e| e["lore"] == 1).map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![id]);
@@ -551,4 +551,22 @@ fn las_fotos_de_cada_entrada_se_ordenan_se_borran_y_se_deshacen() {
     add(&k, vec![pic("R")]);
     t.ok("delete", json!({"table": "entities", "id": me})); assert!(of(&k).is_empty());
     t.ok("undo", json!({})); assert_eq!(of(&k).len(), 1);
+}
+
+#[test]
+fn el_equipo_puesto_suma_en_la_hoja_y_llega_al_combate() {
+    let t = T::new();
+    let me = t.person("Lira");
+    let id = t.ok("sheet.create", json!({"character_id": me}));
+    let gear = json!([
+        {"id": "o", "kind": "arma", "name": "Ocarina del Bosque", "on": true, "stats": ["Carisma"], "damage": "Normal", "dance": "Cortante", "bonuses": {"Carisma": 3}, "dice": {"Carisma": ["1d5"]}},
+        {"id": "a", "kind": "armadura", "name": "Placas", "on": true, "stats": ["Constitución", "Fuerza"], "bonuses": {"Constitución": 1}, "life": 10, "reduce": 5, "defense": 1},
+        {"id": "g", "kind": "arma", "name": "Guardada", "on": false, "stats": ["Fuerza"], "bonuses": {"Fuerza": 9}}]);
+    t.save("sheets", json!({"id": id, "stats_json": {"Fuerza": 20, "Constitución": 10, "Inteligencia": 5, "Arcano": 5, "Carisma": 20, "Destreza": 5}, "gear_json": gear}));
+    let v = t.ok("sheet.view", json!({"id": id}));
+    assert_eq!((&v["total"]["Carisma"], &v["dice"]["Carisma"], &v["total"]["Fuerza"], &v["hp"]), (&json!(23), &json!("1d5"), &json!(20), &json!(11 * 5 + 10)));
+    let e = t.ok("combat.create", json!({"title": "Prueba"}));
+    t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
+    let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();
+    assert_eq!((&f["weapons"], &f["def_extra"], &f["reduce"]), (&json!([{"name": "Ocarina del Bosque", "stat": "Carisma", "extra": "", "damage": "Normal"}]), &json!("1d10+1"), &json!(5)));
 }

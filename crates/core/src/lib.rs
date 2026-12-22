@@ -99,11 +99,12 @@ impl App {
                 if !store::EDITABLE.contains(&t) && t != "encounters" { return err("Tabla no permitida."); }
                 if t == "branches" && id == "principal" { return err("La línea principal no se puede borrar."); }
                 let op = Op::begin(&mut c, a["label"].as_str().unwrap_or("Borrado"))?;
+                let mut keys: Vec<String> = vec![];
+                if t == "entities" { for x in store::query(op.conn(), "SELECT gear_json FROM sheets WHERE character_id=?1", &[id.to_string().into()])? { keys.extend(x["gear_json"].as_array().into_iter().flatten().filter_map(|g| g["id"].as_str().map(|g| format!("equipo/{g}")))); } }
                 op.del(t, id)?;
                 // Las fotos de una ficha o un documento se van con él.
-                if let Some(at) = match t { "entities" => Some("mundo"), "documents" => Some("documentos"), _ => None } {
-                    for p in store::query(op.conn(), "SELECT id FROM photos WHERE key=?1", &[format!("{at}/{id}").into()])? { op.del("photos", s(&p, "id")?)?; }
-                }
+                if let Some(at) = match t { "entities" => Some("mundo"), "documents" => Some("documentos"), _ => None } { keys.push(format!("{at}/{id}")); }
+                for k in keys { for p in store::query(op.conn(), "SELECT id FROM photos WHERE key=?1", &[k.into()])? { op.del("photos", s(&p, "id")?)?; } }
                 op.commit()?;
                 Value::Null
             }
@@ -234,7 +235,8 @@ impl App {
                         let v = rules::sheet(&c, s(a, "sheet_id")?)?;
                         let e = store::must(&c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
                         let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
-                        st.add(combat::Fighter { name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
+                        let (weapons, def_extra, reduce) = rules::arms(&v);
+                        st.add(combat::Fighter { weapons, def_extra, reduce, dice: serde_json::from_value(v["dice"].clone())?, name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
                             stats: serde_json::from_value(v["sheet"]["stats_json"].clone())?, bonus: serde_json::from_value(v["bonus"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
                             absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() })?;
                     }

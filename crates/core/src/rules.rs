@@ -85,6 +85,8 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let (mut class_b, mut gene_b, mut item_b, mut bonus, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), Map::new(), Map::new(), vec![]);
     // Solo cuenta lo que lleva puesto.
     let worn: Vec<Value> = s["items_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).cloned().collect();
+    let gear: Vec<Value> = s["gear_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).cloned().collect();
+    let (mut gear_b, mut dice) = (Map::new(), Map::new());
     let max = n(p, "stat_maximo");
     let with_bonus = p["maximo_incluye_bonos"].as_bool().unwrap_or(false);
     let mut spent = 0;
@@ -92,7 +94,8 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         let cb: i64 = owned.iter().map(|t| n(&t["bonuses_json"], st)).sum();
         let gb: i64 = genes.iter().map(|g| n(&g["bonuses"], st)).sum();
         let ib: i64 = worn.iter().map(|i| n(&i["bonuses"], st)).sum();
-        let mut t = n(base, st) + cb + gb + ib + n(&s["race_json"], st) + n(&s["bonuses_json"], st);
+        let eb: i64 = gear.iter().map(|i| n(&i["bonuses"], st)).sum();
+        let mut t = n(base, st) + cb + gb + ib + eb + n(&s["race_json"], st) + n(&s["bonuses_json"], st);
         if with_bonus && t > max { t = max; }
         if n(base, st) > max { warnings.push(format!("{st} base ({}) supera el máximo de {max}.", n(base, st))); }
         if n(base, st) < 1 { warnings.push(format!("{st} no puede ser menor que 1.")); }
@@ -102,6 +105,10 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         class_b.insert(st.into(), json!(cb));
         gene_b.insert(st.into(), json!(gb));
         item_b.insert(st.into(), json!(ib));
+        gear_b.insert(st.into(), json!(eb));
+        // Dados que un mineral o una armadura suman a esta estadística: «1d5+1d5».
+        let d: Vec<&str> = gear.iter().flat_map(|i| i["dice"][st].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
+        dice.insert(st.into(), json!(d.join("+")));
         total.insert(st.into(), json!(t));
     }
     let level = n(&s, "level");
@@ -151,11 +158,23 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let xp_level = p["experiencia"].as_array().map(|a| a.iter().filter(|x| x.as_i64().unwrap_or(i64::MAX) <= xp).count() as i64 - 1).unwrap_or(0).max(0);
     // Un rasgo puede cambiar cuánta vida da cada punto de Constitución (Inestabilidad Morfológica).
     let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
-    let hp = n(&json!(total), "Constitución") * life;
+    let hp = n(&json!(total), "Constitución") * life + gear.iter().map(|i| n(i, "life")).sum::<i64>();
     if hp < 1 { warnings.push(format!("Constitución queda en {}: así no tiene vida.", n(&json!(total), "Constitución"))); }
-    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "bonus": bonus, "total": total, "points": points, "spent": spent,
+    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "gear_bonus": gear_b, "dice": dice, "bonus": bonus, "total": total, "points": points, "spent": spent,
         "hp": hp, "xp_level": xp_level, "main_levels": at,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
+}
+/// Lo que el equipo puesto aporta al combate: armas para elegir, dado de defensa y reducción de daño.
+pub fn arms(v: &Value) -> (Vec<Value>, String, i64) {
+    let on: Vec<&Value> = v["sheet"]["gear_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).collect();
+    let half = |i: &Value| i["stats"][1].as_str().map(|s| format!("1d{}", (n(&v["sheet"]["stats_json"], s) / 2).max(1)));
+    let dances = v["owned"].as_array().into_iter().flatten().any(|t| t["name"].as_str().is_some_and(|x| x.to_lowercase() == "armamento danzante"));
+    let sum = |i: &Value, k: &str| half(i).into_iter().chain((n(i, k) != 0).then(|| n(i, k).to_string())).collect::<Vec<_>>().join("+");
+    let weapons = on.iter().filter(|i| i["kind"] == "arma").map(|i| json!({"name": i["name"], "stat": i["stats"][0], "extra": sum(i, "attack"),
+        "damage": if dances { i["dance"].as_str().or(i["damage"].as_str()) } else { i["damage"].as_str() }})).collect();
+    let mut def: Vec<String> = on.iter().filter(|i| i["kind"] != "arma").map(|i| sum(i, "defense")).filter(|x| !x.is_empty()).collect();
+    if let Some(d) = v["dice"]["Constitución"].as_str().filter(|d| !d.is_empty()) { def.push(d.into()); }
+    (weapons, def.join("+"), on.iter().map(|i| n(i, "reduce")).sum())
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {
     let start = current(op.conn())?["personaje"]["stat_inicial"].clone();

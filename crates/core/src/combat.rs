@@ -19,6 +19,8 @@ pub struct Fighter {
     pub stats: BTreeMap<String, i64>, pub bonus: BTreeMap<String, i64>,
     pub hp: i64, pub hp_max: i64, pub pos: i64, pub initiative: i64, pub armor: i64,
     pub atk_extra: String, pub def_extra: String, pub absolute_stat: String,
+    /// Dados del equipo por estadística, armas que lleva y daño que resta su armadura.
+    pub dice: BTreeMap<String, String>, pub weapons: Vec<Value>, pub reduce: i64,
     /// Criatura del bestiario o portador de una maldición (daños Anómalo y Sagrado).
     pub anomalous: bool,
     pub used_regular: bool, pub used_minor: bool, pub used_defense: bool,
@@ -60,7 +62,7 @@ impl Combat {
         if f.name.trim().is_empty() { return err("El combatiente necesita un nombre."); }
         for st in STATS { if f.stats.get(st).copied().unwrap_or(0) < 1 { return err(format!("{st} debe ser 1 o más.")); } }
         if f.hp_max < 1 { return err("La vida máxima debe ser 1 o más."); }
-        for e in [&f.atk_extra, &f.def_extra] { if !e.trim().is_empty() { roll(e, &|x| f.both(x), &mut Rng(1))?; } }
+        for e in [&f.atk_extra, &f.def_extra].into_iter().chain(f.dice.values()) { if !e.trim().is_empty() { roll(e, &|x| f.both(x), &mut Rng(1))?; } }
         if f.id.is_empty() { f.id = crate::store::new_id(); }
         if f.absolute_stat.is_empty() { f.absolute_stat = "Fuerza".into(); }
         if self.started { f.initiative = self.initiative(&f); }
@@ -209,7 +211,7 @@ impl Combat {
         let nat = self.rng.die(faces);
         let look = |x: &str| att.both(x);
         let mut total = nat + att.fixed(a.stat);
-        for e in [a.extra, att.atk_extra.as_str()] { if !e.trim().is_empty() { total += roll(e, &look, &mut self.rng)?["total"].as_i64().unwrap(); } }
+        for e in [a.extra, att.atk_extra.as_str(), att.dice.get(a.stat).map_or("", String::as_str)] { if !e.trim().is_empty() { total += roll(e, &look, &mut self.rng)?["total"].as_i64().unwrap(); } }
         let mut line = format!("{} ataca a {} con {} ({kind}): {nat}{}", att.name, def.name, a.stat, if total != nat { format!(", {total} con bonos") } else { String::new() });
         total = total.max(0);
         if nat == 1 && faces > 1 {
@@ -263,6 +265,7 @@ impl Combat {
         if crit && dmg > 0 { dmg = round_half(dmg, 100 + int(ty, "/critico_bono_pct", int(r, "/combate/critico_bono_pct", 25))); line += ". Crítico"; }
         if def.anomalous { dmg *= int(ty, "/multiplica_vs_anomalo", 1); }
         dmg = round_half(dmg, pct);
+        if def.reduce > 0 && dmg > 0 { let cut = def.reduce.min(dmg); dmg -= cut; line += &format!(". Su equipo reduce {cut}"); }
         self.say(format!("{line}. {}", if dmg > 0 { format!("{dmg} de daño.") } else { "Sin daño.".into() }));
         if dmg > 0 {
             let shielded = self.fighters[t].armor > 0;
