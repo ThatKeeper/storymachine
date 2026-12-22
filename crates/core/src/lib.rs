@@ -121,7 +121,15 @@ impl App {
             }
             "documents" => json!(store::query(&c, "SELECT id,title,path,doc_type,status,private,version,length(content) AS size FROM documents ORDER BY path", &[])?),
             // Secciones de los documentos de una carpeta, para las vistas de razas, bestiario y genética.
-            "folder" => json!(store::query(&c, "SELECT s.id,s.heading,s.level,s.body,s.document_id,d.path,d.title FROM sections s JOIN documents d ON d.id=s.document_id WHERE substr(d.path,1,length(?1))=?1 ORDER BY d.path,s.ordinal", &[s(a, "prefix")?.to_string().into()])?),
+            "folder" => {
+                let mut out = vec![];
+                let many = a["prefix"].as_array().cloned().unwrap_or_else(|| vec![a["prefix"].clone()]);
+                for p in many {
+                    let p = p.as_str().ok_or("Falta «prefix».")?.to_string();
+                    out.extend(store::query(&c, "SELECT s.id,s.heading,s.level,s.body,s.document_id,d.path,d.title FROM sections s JOIN documents d ON d.id=s.document_id WHERE substr(d.path,1,length(?1))=?1 ORDER BY d.path,s.ordinal", &[p.into()])?);
+                }
+                json!(out)
+            }
             "proposal.accept" => {
                 let op = Op::begin(&mut c, "Aceptar propuesta")?;
                 let mut out = vec![];
@@ -154,7 +162,7 @@ impl App {
             }
             // Todos los personajes con lo que muestra la galería.
             "characters" => {
-                let mut out = store::query(&c, "SELECT e.id,e.name,e.summary,e.status,p.race,p.occupation,i.image,s.id AS sheet_id,s.level FROM entities e LEFT JOIN profiles p ON p.character_id=e.id LEFT JOIN portraits i ON i.character_id=e.id LEFT JOIN sheets s ON s.character_id=e.id WHERE e.kind='personaje' AND e.status<>'descartado' ORDER BY s.id IS NULL, e.updated_at DESC, e.name", &[])?;
+                let mut out = store::query(&c, "SELECT e.id,e.name,e.summary,e.status,e.lore,p.race,p.occupation,i.image,s.id AS sheet_id,s.level FROM entities e LEFT JOIN profiles p ON p.character_id=e.id LEFT JOIN portraits i ON i.character_id=e.id LEFT JOIN sheets s ON s.character_id=e.id WHERE e.kind='personaje' AND e.status<>'descartado' ORDER BY s.id IS NULL, e.updated_at DESC, e.name", &[])?;
                 for r in &mut out {
                     let Some(id) = r["sheet_id"].as_str().map(String::from) else { continue };
                     let v = rules::sheet(&c, &id)?;
@@ -243,6 +251,7 @@ fn validate(c: &Connection, t: &str, row: &Value) -> Res<()> {
     let key = match t { "entities" | "branches" | "classes" => "name", "facts" => "statement", "memories" => "summary", "events" | "stories" | "chapters" | "scenes" | "discord_posts" | "blocks" => "title", _ => "" };
     if !key.is_empty() && row.get(key).is_some_and(|v| v.as_str().is_none_or(|x| x.trim().is_empty())) { return err("Escribe un nombre o un texto antes de guardar."); }
     if t == "documents" && ["content", "hash", "path"].iter().any(|k| row.get(k).is_some()) { return err("El documento original no se modifica desde aquí."); }
+    if t == "sheet_tiers" { rules::can_take(c, row)?; }
     if t == "portraits" && row["image"].as_str().is_none_or(|x| x.len() > 600_000 || !["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) { return err("Esa imagen no se puede usar como retrato."); }
     if t == "block_links" && row.get("from_id").is_some() {
         let (from, to) = (row["from_id"].as_str().unwrap_or(""), row["to_id"].as_str().unwrap_or(""));
@@ -270,7 +279,7 @@ fn home(c: &Connection) -> Res<Value> {
         "discord": n("SELECT count(*) FROM discord_parts WHERE state='enviado'")?,
         "scenes": store::query(c, "SELECT s.id,s.title,s.updated_at,substr(s.content,-420) AS tail,length(s.content) AS size,t.title AS story FROM scenes s JOIN chapters h ON h.id=s.chapter_id JOIN stories t ON t.id=h.story_id ORDER BY s.updated_at DESC LIMIT 4", &[])?,
         "encounters": store::query(c, "SELECT id,title,updated_at FROM encounters WHERE status='activo' ORDER BY updated_at DESC LIMIT 4", &[])?,
-        "characters": store::query(c, "SELECT id,name,summary,status FROM entities WHERE kind='personaje' AND status<>'descartado' ORDER BY updated_at DESC LIMIT 6", &[])?,
+        "characters": store::query(c, "SELECT id,name,summary,status FROM entities WHERE kind='personaje' AND lore=0 AND status<>'descartado' ORDER BY updated_at DESC LIMIT 6", &[])?,
         "events": store::query(c, "SELECT id,title,day,status FROM events WHERE day IS NOT NULL AND status<>'descartado' AND branch_id='principal' ORDER BY day", &[])?,
     }))
 }

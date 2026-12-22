@@ -23,6 +23,10 @@
 - **D-16** Los personajes tienen sección propia, con creador, hoja y trama. Las fichas rápidas de «Mundo» siguen sirviendo para personajes secundarios.
 - **D-17** La trama de un personaje son bloques unidos, siempre hacia delante. Es independiente de la cronología: un bloque solo pasa a ella cuando el autor lo pide.
 - **D-18** (autor) El dado de una estadística es su base, que solo crece con los puntos de nivel. Raza, clase, genética y otros bonos se suman aparte: 1d5+3, no 1d8.
+- **D-19** (autor) El códice, las fichas y los documentos se leen como un foro por bloques: publicaciones con etiquetas e hilos de bloques plegables.
+- **D-20** (autor) Los personajes que salen de los documentos son de lore: solo muestran lo que allí se cuenta. Pueden pasarse a los propios, y lo que ya tuvieran no se borra.
+- **D-21** Lo obtenido (objetos, escaramuzas, magias, réquiems) vive con la hoja. El catálogo se lee de los documentos. Los huecos y cargas usan la estadística con sus bonos.
+- **D-22** (autor) Excepción a D-08, estas dos sí bloquean: las clases principales solo se toman en los niveles 0, 5, 10, 15 y 20, una por nivel, y una subclase exige tener su clase principal. La principal de una subclase es la de su primera estadística. Lo guardado antes se conserva con aviso.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.

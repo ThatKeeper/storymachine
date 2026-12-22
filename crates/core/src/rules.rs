@@ -43,6 +43,36 @@ fn check(base: &Value, v: &Value, path: &str) -> Res<()> {
 fn stat_map(v: &Value) -> Map<String, Value> { v.as_object().cloned().unwrap_or_default() }
 fn n(v: &Value, k: &str) -> i64 { v[k].as_i64().unwrap_or(0) }
 
+/// Niveles en los que se puede tomar una clase principal: 0, 5, 10, 15 y 20 con las reglas de serie.
+fn main_levels(p: &Value) -> Vec<i64> { (0..=n(p, "nivel_maximo")).step_by(n(p, "niveles_por_clase_principal").max(1) as usize).collect() }
+fn listed(v: &[i64]) -> String {
+    let t: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+    match t.split_last() { Some((l, r)) if !r.is_empty() => format!("{} y {l}", r.join(", ")), _ => t.concat() }
+}
+/// La primera estadística de una subclase es la de su clase principal: Clérigo (Carisma | Arcano) es de Interprete.
+const PARENT: &str = "SELECT b.id, b.name FROM classes b WHERE b.base=1 AND json_extract(b.stats_json,'$[0]')=json_extract((SELECT stats_json FROM classes WHERE id=?1),'$[0]')";
+
+/// Dos reglas del autor que sí impiden guardar (D-22): cuándo se toma una clase principal y qué subclases le tocan.
+pub fn can_take(conn: &Connection, row: &Value) -> Res<()> {
+    let mut r = row.clone();
+    if let Some(id) = row["id"].as_str() { if let Ok(old) = store::must(conn, "sheet_tiers", id) { for k in ["sheet_id", "tier_id", "level"] { if r[k].is_null() { r[k] = old[k].clone(); } } } }
+    let (sheet, tier) = (r["sheet_id"].as_str().unwrap_or("").to_string(), store::must(conn, "class_tiers", r["tier_id"].as_str().unwrap_or(""))?);
+    let class = store::must(conn, "classes", tier["class_id"].as_str().unwrap_or(""))?;
+    let (level, name, me) = (n(&r, "level"), class["name"].as_str().unwrap_or(""), r["id"].as_str().unwrap_or("").to_string());
+    if n(&class, "base") == 1 {
+        if n(&tier, "tier") != 0 { return Ok(()); }
+        let at = main_levels(&current(conn)?["personaje"]);
+        if !at.contains(&level) { return err(format!("Las clases principales solo se toman en los niveles {}.", listed(&at))); }
+        let other = store::query(conn, "SELECT c.name FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id JOIN classes c ON c.id=t.class_id WHERE st.sheet_id=?1 AND st.level=?2 AND st.id<>?3 AND t.tier=0 AND c.base=1", &[sheet.into(), level.into(), me.into()])?;
+        if let Some(o) = other.first() { return err(format!("En el nivel {level} ya tomó {}. Quítala antes de elegir otra clase principal.", o["name"].as_str().unwrap_or(""))); }
+        return Ok(());
+    }
+    let Some(main) = store::query(conn, PARENT, &[class["id"].as_str().unwrap_or("").to_string().into()])?.pop() else { return Ok(()) };
+    let has = store::query(conn, "SELECT st.id FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id WHERE st.sheet_id=?1 AND t.class_id=?2 AND t.tier=0 AND st.level<=?3", &[sheet.into(), main["id"].as_str().unwrap_or("").to_string().into(), level.into()])?;
+    if has.is_empty() { return err(format!("{name} es subclase de {0}: antes hay que tener {0}.", main["name"].as_str().unwrap_or(""))); }
+    Ok(())
+}
+
 /// Hoja completa: totales, vida, puntos, avisos y tiers disponibles.
 /// Los avisos informan; nunca impiden guardar (decisión D-08).
 pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
@@ -52,14 +82,17 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let owned = store::query(conn, "SELECT st.id AS link_id, st.level, t.*, c.name AS class_name, c.base FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id JOIN classes c ON c.id=t.class_id WHERE st.sheet_id=?1 ORDER BY st.level, c.base DESC, c.name, t.tier", &[id.to_string().into()])?;
     let base = &s["stats_json"];
     let genes = s["genes_json"].as_array().cloned().unwrap_or_default();
-    let (mut class_b, mut gene_b, mut bonus, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), Map::new(), vec![]);
+    let (mut class_b, mut gene_b, mut item_b, mut bonus, mut total, mut warnings) = (Map::new(), Map::new(), Map::new(), Map::new(), Map::new(), vec![]);
+    // Solo cuenta lo que lleva puesto.
+    let worn: Vec<Value> = s["items_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).cloned().collect();
     let max = n(p, "stat_maximo");
     let with_bonus = p["maximo_incluye_bonos"].as_bool().unwrap_or(false);
     let mut spent = 0;
     for st in STATS {
         let cb: i64 = owned.iter().map(|t| n(&t["bonuses_json"], st)).sum();
         let gb: i64 = genes.iter().map(|g| n(&g["bonuses"], st)).sum();
-        let mut t = n(base, st) + cb + gb + n(&s["race_json"], st) + n(&s["bonuses_json"], st);
+        let ib: i64 = worn.iter().map(|i| n(&i["bonuses"], st)).sum();
+        let mut t = n(base, st) + cb + gb + ib + n(&s["race_json"], st) + n(&s["bonuses_json"], st);
         if with_bonus && t > max { t = max; }
         if n(base, st) > max { warnings.push(format!("{st} base ({}) supera el máximo de {max}.", n(base, st))); }
         if n(base, st) < 1 { warnings.push(format!("{st} no puede ser menor que 1.")); }
@@ -68,6 +101,7 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         bonus.insert(st.into(), json!(t - n(base, st)));
         class_b.insert(st.into(), json!(cb));
         gene_b.insert(st.into(), json!(gb));
+        item_b.insert(st.into(), json!(ib));
         total.insert(st.into(), json!(t));
     }
     let level = n(&s, "level");
@@ -90,6 +124,15 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let mains = owned.iter().filter(|t| n(t, "tier") == 0 && n(t, "base") == 1).count() as i64;
     let allowed = 1 + level / n(p, "niveles_por_clase_principal").max(1);
     if mains > allowed { warnings.push(format!("Tienes {mains} clases principales y el nivel {level} permite {allowed}.")); }
+    // Lo elegido antes de estas reglas se conserva y se avisa.
+    let at = main_levels(p);
+    for t in owned.iter().filter(|t| n(t, "tier") == 0) {
+        let (name, l) = (t["class_name"].as_str().unwrap_or(""), n(t, "level"));
+        if n(t, "base") == 1 { if !at.contains(&l) { warnings.push(format!("{name} se tomó en el nivel {l}: las clases principales van en los niveles {}.", listed(&at))); } continue; }
+        if let Some(m) = store::query(conn, PARENT, &[t["class_id"].as_str().unwrap_or("").to_string().into()])?.pop() {
+            if !owned.iter().any(|o| o["class_id"] == m["id"] && n(o, "tier") == 0 && n(o, "level") <= l) { warnings.push(format!("{name} es subclase de {}, que no tenía en el nivel {l}.", m["name"].as_str().unwrap_or(""))); }
+        }
+    }
     let mut available = vec![];
     for t in store::query(conn, "SELECT t.*, c.name AS class_name, c.base, c.stats_json FROM class_tiers t JOIN classes c ON c.id=t.class_id ORDER BY c.base DESC, c.name, t.tier", &[])? {
         let k = n(&t, "tier");
@@ -99,7 +142,10 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
         if k == 0 && n(&t, "base") == 0 {
             if let Some(t1) = store::query(conn, "SELECT * FROM class_tiers WHERE class_id=?1 AND tier=1", &[t["class_id"].as_str().unwrap().to_string().into()])?.pop() { m = missing(&t1); }
         }
-        available.push(json!({"tier": t, "missing": m}));
+        // Clase principal de la que depende y nivel en que se tomó; nulo si aún no la tiene.
+        let main = if n(&t, "base") == 1 { None } else { store::query(conn, PARENT, &[t["class_id"].as_str().unwrap().to_string().into()])?.pop() };
+        let since = main.as_ref().and_then(|m| owned.iter().filter(|o| o["class_id"] == m["id"] && n(o, "tier") == 0).map(|o| n(o, "level")).min());
+        available.push(json!({"tier": t, "missing": m, "main": main.map(|m| m["name"].clone()), "since": since}));
     }
     let xp = n(&s, "xp");
     let xp_level = p["experiencia"].as_array().map(|a| a.iter().filter(|x| x.as_i64().unwrap_or(i64::MAX) <= xp).count() as i64 - 1).unwrap_or(0).max(0);
@@ -107,8 +153,8 @@ pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
     let life = genes.iter().filter_map(|g| g["life"].as_i64()).min().unwrap_or(n(p, "vida_por_constitucion"));
     let hp = n(&json!(total), "Constitución") * life;
     if hp < 1 { warnings.push(format!("Constitución queda en {}: así no tiene vida.", n(&json!(total), "Constitución"))); }
-    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "bonus": bonus, "total": total, "points": points, "spent": spent,
-        "hp": hp, "xp_level": xp_level,
+    Ok(json!({"sheet": s, "owned": owned, "class_bonus": class_b, "gene_bonus": gene_b, "item_bonus": item_b, "bonus": bonus, "total": total, "points": points, "spent": spent,
+        "hp": hp, "xp_level": xp_level, "main_levels": at,
         "next_xp": p["experiencia"][(level + 1) as usize], "warnings": warnings, "available": available}))
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {
@@ -126,6 +172,7 @@ pub fn new_character(op: &Op, a: &Value) -> Res<String> {
     let id = op.put("entities", json!({"kind": "personaje", "name": name, "summary": t("summary")}))?;
     let mut profile = json!({"character_id": id});
     for k in ["race", "age", "occupation", "personality", "biography"] { profile[k] = json!(t(k)); }
+    if !a["jobs_json"].is_null() { profile["jobs_json"] = a["jobs_json"].clone(); }
     op.put("profiles", profile)?;
     let sheet = new_sheet(op, &id)?;
     let mut row = json!({"id": sheet});

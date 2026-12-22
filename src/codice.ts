@@ -12,7 +12,7 @@ export type Species = { slug: string; name: string; forms: Beast[] }
 export type Trait = { name: string; tier: number; good: boolean; both: boolean; kind: string; cost: string; about: string; effect: string; section: string; doc: string }
 
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const slug = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const slug = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const CREDIT = /^(creado|hecho|escrito) por:?( ?y)*$/i
 /** Los títulos vienen en mayúsculas y entre corchetes; se leen mejor como frase. */
 export function human(s: string) {

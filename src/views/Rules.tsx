@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { act, type Row, save, toast, useData } from '../api'
-import { Confirm, Dialog, Load, Num, Page, Pick, Text } from '../ui'
+import { Block, Forum, type Post, Thread, useTop } from '../foro'
+import { Confirm, Dialog, Load, Num, Page, Pick, STATS, Text } from '../ui'
 
 const NAMES: Record<string, string> = { personaje: 'Personaje', desafio: 'Desafíos', combate: 'Combate', tipos_de_dano: 'Tipos de daño', stat_inicial: 'Estadística inicial', stat_maximo: 'Estadística máxima', maximo_incluye_bonos: 'El máximo incluye los bonos', puntos_por_nivel: 'Puntos por nivel', nivel_maximo: 'Nivel máximo', vida_por_constitucion: 'Vida por punto de Constitución', niveles_por_clase_principal: 'Niveles por clase principal', experiencia: 'Experiencia por nivel', dado: 'Dado de desafío', puntos_por_modificador: 'Puntos por cada +1', limite_metros: 'Metros a cada lado', critico_fraccion: 'Fracción del dado para crítico', critico_bono_pct: 'Daño extra del crítico (%)', rangos: 'Alcances en metros', larga_distancia: 'Larga distancia', ataque_con_constitucion: 'Se puede atacar con Constitución', cd: 'Recargas en turnos', esquive: 'Resultados del esquive', escapar: 'Dificultad de escapar por metros', caido: 'Personaje caído', fraccion_cura: 'Cura necesaria: 1 de cada', sobrearmadura_contundente_pct: 'Daño contundente a sobrearmadura (%)', dano_pct: 'Daño recibido (%)' }
 const label = (k: string) => { const t = NAMES[k] ?? k.replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1) }
@@ -39,17 +40,22 @@ export function Rules() {
 
 export function Classes({ id }: { id?: string }) {
   const classes = useData<Row[]>('list', { table: 'classes' }).data, tiers = useData<Row[]>('list', { table: 'class_tiers', order: 'tier' }).data
-  const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Row>()
+  useTop(id)
   if (!classes || !tiers) return <div className="page"><Load /></div>
-  const c = classes.find((x) => x.id === id) ?? classes.find((x) => x.id === tiers.find((t) => t.id === id)?.class_id) ?? classes.find((x) => x.base)!
-  const list = (base: number) => classes.filter((x) => x.base === base && x.name.toLowerCase().includes(q.toLowerCase()))
+  const c = classes.find((x) => x.id === id) ?? classes.find((x) => x.id === tiers.find((t) => t.id === id)?.class_id)
+  const parent = (x: Row) => classes.find((b) => b.base && b.stats_json[0] === x.stats_json[0])
+  if (!c) {
+    const group = (x: Row) => x.base ? 'Clases principales' : `Subclases de ${parent(x)?.name}`
+    const groups = ['Clases principales', ...classes.filter((x) => x.base).map((x) => `Subclases de ${x.name}`)]
+    const count = (x: Row) => tiers.filter((t) => t.class_id === x.id && t.tier).length, pas = (x: Row) => tiers.find((t) => t.class_id === x.id && !t.tier)
+    return <Page title="Clases" intro="Las clases principales se toman en los niveles 0, 5, 10, 15 y 20. Cada subclase pide tener antes su clase principal."><Forum groups={groups} filters={[{ name: 'Clase principal', all: 'Todas', values: groups }, { name: 'Estadística', all: 'Cualquier estadística', values: STATS }]} none="Ninguna clase coincide"
+      posts={classes.map((x): Post => ({ key: x.id, href: `#/clases/${x.id}`, title: x.name, text: x.description || pas(x)?.body, group: group(x), tags: [group(x), ...new Set<string>(x.stats_json)], foot: pas(x) ? `Pasiva: ${pas(x)!.name}` : '', count: `${count(x)} tiers` }))} /></Page>
+  }
   const put = async () => { const { id: i, name, body, action, cooldown, requirements_json, bonuses_json } = edit!; if (await save('class_tiers', { id: i, name, body, action, cooldown, requirements_json, bonuses_json }, `Editar ${name}`, 'Tier guardado.')) setEdit(undefined) }
-  return <Page title="Clases"><div className="split"><div className="side"><input aria-label="Filtrar clases" placeholder="Filtrar" value={q} onChange={(e) => setQ(e.target.value)} />{[1, 0].map((b) => <div key={b}><h3>{b ? 'Clases base' : 'Subclases'}</h3>{list(b).map((x) => <a key={x.id} className="line" aria-current={x.id === c.id ? 'true' : undefined} href={`#/clases/${x.id}`}>{x.name}<small>{x.stats_json.join(' y ')}</small></a>)}</div>)}</div>
-    <article><h2>{c.name}</h2><p className="muted">{c.stats_json.join(' y ')}</p>{c.description && <p className="read">{c.description}</p>}
-      <ol className="ladder">{tiers.filter((t) => t.class_id === c.id).map((t) => <li key={t.id} className={t.id === id ? 'hit' : ''}><span className="rung">{t.tier || 'Pasiva'}</span><div className="grow"><div className="row between"><h3>{t.name}</h3><button className="quiet" onClick={() => setEdit(structuredClone(t))}>Editar</button></div><small>{[Object.entries(t.requirements_json).map(([s, n]) => `${n} ${s}`).join(' y '), t.action && `Acción ${t.action.toLowerCase()}`, t.cooldown && `Recarga: ${t.cooldown} turnos`].filter(Boolean).join('. ')}</small><p className="pre">{t.body}</p></div></li>)}</ol></article></div>
+  return <><Thread back={['clases', 'Clases']} title={c.name} lead={c.stats_json.join(' y ')} tags={[c.base ? 'Clase principal' : `Subclase de ${parent(c)?.name}`]}>{c.description && <Block title="Descripción"><p className="pre">{c.description}</p></Block>}
+      {tiers.filter((t) => t.class_id === c.id).map((t) => <div key={t.id} className={t.id === id ? 'hit' : ''}><Block id={t.id} title={t.name} note={t.tier ? `Tier ${t.tier}` : 'Pasiva'}><div className="row between"><small>{[Object.entries(t.requirements_json).map(([s, n]) => `${n} ${s}`).join(' y '), t.action && `Acción ${t.action.toLowerCase()}`, t.cooldown && `Recarga: ${t.cooldown} turnos`].filter(Boolean).join('. ') || 'Sin requisitos'}</small><button className="quiet" onClick={() => setEdit(structuredClone(t))}>Editar</button></div><p className="pre">{t.body}</p></Block></div>)}</Thread>
     {edit && <Dialog title={`${c.name}: ${edit.name}`} onClose={() => setEdit(undefined)}><Text label="Nombre" value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} /><Text label="Texto de la habilidad" rows={8} value={edit.body} onChange={(v) => setEdit({ ...edit, body: v })} /><div className="cols"><Pick label="Acción" empty="Ninguna" value={edit.action} options={['Regular', 'Menor', 'Defensiva'].map((x) => [x, x])} onChange={(v) => setEdit({ ...edit, action: v })} /><Num label="Recarga (0 si no tiene)" min={0} value={edit.cooldown ?? 0} onChange={(v) => setEdit({ ...edit, cooldown: v || null })} />
       {c.stats_json.filter((s: string, i: number, a: string[]) => a.indexOf(s) === i).flatMap((s: string) => [<Num key={'r' + s} label={`Requisito de ${s}`} min={0} value={edit.requirements_json[s] ?? 0} onChange={(v) => setEdit({ ...edit, requirements_json: { ...edit.requirements_json, [s]: v } })} />, <Num key={'b' + s} label={`Bono de ${s}`} value={edit.bonuses_json[s] ?? 0} onChange={(v) => setEdit({ ...edit, bonuses_json: { ...edit.bonuses_json, [s]: v } })} />])}</div>
-      <div className="row"><button className="primary" onClick={() => void put()}>Guardar tier</button>{Object.keys(edit.original_json).length > 0 && <button className="quiet" onClick={() => setEdit({ ...edit, ...edit.original_json, id: edit.id })}>Volver al texto original</button>}</div></Dialog>}
-  </Page>
+      <div className="row"><button className="primary" onClick={() => void put()}>Guardar tier</button>{Object.keys(edit.original_json).length > 0 && <button className="quiet" onClick={() => setEdit({ ...edit, ...edit.original_json, id: edit.id })}>Volver al texto original</button>}</div></Dialog>}</>
 }

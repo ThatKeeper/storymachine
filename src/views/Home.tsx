@@ -34,7 +34,7 @@ export function Home() {
   const { data: h, error } = useData('home')
   const races = useRaces().data, beasts = useBeasts().data, genes = useGenes().data, cast = useData<Row[]>('characters').data
   if (!h) return <div className="page"><Load error={error} /></div>
-  const last = h.scenes[0], people = cast?.length
+  const last = h.scenes[0], people = cast?.filter((c) => !c.lore).length
   const doors: [string, string, string, number | undefined][] = [['personajes', 'Personajes', 'Fichas, tramas y ramas', people], ['razas', 'Razas', 'Pueblos, cuerpos y costumbres', races?.length], ['bestiario', 'Bestiario', 'Criaturas, dados y doma', beasts?.length], ['genetica', 'Genética', 'Rasgos de nacimiento', genes?.traits.length]]
   return <div className="page home">
     <section className="front"><Wheel events={h.events} />
@@ -56,7 +56,7 @@ export function Home() {
       </section>
       <section><h2>Personajes</h2>
         {h.characters.map((c: Row) => <a className={`line edge ${c.status}`} key={c.id} href={`#/personajes/${c.id}`}>{c.name}<Status s={c.status} /></a>)}
-        {!h.characters.length && <p className="muted">Aún no hay ninguno. Acepta los del lore en la bandeja o <a href="#/personajes/nuevo">crea uno</a>.</p>}
+        {!h.characters.length && <p className="muted">Aún no has creado ninguno. <a href="#/personajes/nuevo">Crea el primero</a>.</p>}
       </section>
       <section><h2>Encuentros abiertos</h2>
         {h.encounters.map((c: Row) => <a className="line" key={c.id} href={`#/combate/${c.id}`}>{c.title}</a>)}

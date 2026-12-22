@@ -32,6 +32,8 @@ pub fn accept(op: &Op, id: &str, status: &str, payload: Option<&Value>) -> Res<S
     row["status"] = json!(status);
     row["section_id"] = p["section_id"].clone();
     let tbl = match p["kind"].as_str() { Some("entidad") => "entities", Some("evento") => "events", _ => "facts" };
+    // Un personaje sacado de los documentos es de lore: no lleva hoja ni trama.
+    if tbl == "entities" { row["lore"] = json!((p["origin"] == "documento" && row["kind"] == "personaje") as i64); }
     let new = op.put(tbl, row)?;
     op.put("proposals", json!({"id": id, "state": "aceptada", "applied_id": new}))?;
     Ok(new)

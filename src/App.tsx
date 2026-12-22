@@ -10,6 +10,7 @@ import { World } from './views/World'
 import { Discord, Writing } from './views/Story'
 import { Bestiary, Genetics, Races } from './views/Codex'
 import { Combat, Dice, Lab } from './views/Table'
+import { Jobs, Things } from './views/Jobs'
 import { Classes, Rules } from './views/Rules'
 import { Claude, Settings } from './views/System'
 
@@ -17,7 +18,7 @@ type View = (p: { id?: string; sub?: string }) => ReactNode
 const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Inicio', items: [['inicio', 'Inicio', Home]] },
   { name: 'Personajes', items: [['personajes', 'Personajes', Characters]] },
-  { name: 'Códice', items: [['razas', 'Razas', Races], ['bestiario', 'Bestiario', Bestiary], ['genetica', 'Genética', Genetics], ['clases', 'Clases', Classes], ['reglas', 'Reglas', Rules], ['documentos', 'Documentos', Documents]] },
+  { name: 'Códice', items: [['razas', 'Razas', Races], ['bestiario', 'Bestiario', Bestiary], ['genetica', 'Genética', Genetics], ['clases', 'Clases', Classes], ['trabajos', 'Trabajos', Jobs], ['catalogo', 'Objetos y artes', Things], ['reglas', 'Reglas', Rules], ['documentos', 'Documentos', Documents]] },
   { name: 'Mundo', items: [['mundo', 'Fichas', World], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions]] },
   { name: 'Historia', items: [['escritura', 'Escritura', Writing], ['discord', 'Mensajes de Discord', Discord]] },
   { name: 'Mesa', items: [['combate', 'Combate', Combat], ['dados', 'Dados y desafíos', Dice], ['laboratorio', 'Laboratorio', Lab]] },

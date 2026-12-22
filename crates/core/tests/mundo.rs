@@ -438,8 +438,8 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     let id = t.ok("sheet.create", json!({"character_id": me}));
     t.save("sheets", json!({"id": id, "level": 3}));
     t.app.lock().execute_batch("DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
-        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag;
-        UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag') WHERE tbl='sheets';
+        ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore;
+        UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json') WHERE tbl='sheets';
         PRAGMA user_version=1;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let v = app.call("sheet.view", &json!({"id": id})).unwrap();
@@ -475,4 +475,57 @@ fn en_combate_los_bonos_fijos_se_suman_aparte_del_dado() {
     assert!(hits("Psíquico") > 700, "{}", hits("Psíquico"));
     // Una penalización mayor que el dado no da vida ni impide combatir.
     assert_eq!(max(json!({"Fuerza": -5}), json!({}), "Verdadero"), 0);
+}
+
+#[test]
+fn los_personajes_del_lore_se_distinguen_y_los_objetos_puestos_suman_aparte() {
+    let t = T::new();
+    let p = t.list("proposals", json!({})).into_iter().find(|p| p["title"].as_str().unwrap().contains("Vargus")).unwrap();
+    let id = t.ok("proposal.accept", json!({"ids": [p["id"]], "status": "canon"}))[0].clone();
+    let me = t.person("Aria");
+    let who = |id: &Value| t.list("entities", json!({"id": id})).remove(0);
+    assert_eq!((&who(&id)["lore"], &who(&json!(me))["lore"]), (&json!(1), &json!(0)));
+    assert!(!t.ok("home", json!({}))["characters"].as_array().unwrap().iter().any(|c| c["id"] == id));
+    // Un mundo anterior a esta versión reconoce los suyos al abrirse.
+    t.app.lock().execute_batch("ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE profiles DROP COLUMN jobs_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
+    let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
+    let all = app.call("list", &json!({"table": "entities"})).unwrap();
+    assert_eq!(all.as_array().unwrap().iter().filter(|e| e["lore"] == 1).map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![id]);
+
+    let sh = app.call("sheet.create", &json!({"character_id": me})).unwrap();
+    app.call("save", &json!({"table": "sheets", "row": {"id": sh, "items_json": [{"name": "Espada", "qty": 1, "on": true, "bonuses": {"Fuerza": 2}}, {"name": "Yelmo", "qty": 1, "on": false, "bonuses": {"Constitución": 4}}], "powers_json": [{"kind": "magia", "name": "Brasa"}]}})).unwrap();
+    let v = app.call("sheet.view", &json!({"id": sh})).unwrap();
+    assert_eq!((&v["bonus"]["Fuerza"], &v["item_bonus"]["Fuerza"], &v["bonus"]["Constitución"], &v["sheet"]["stats_json"]["Fuerza"]), (&json!(2), &json!(2), &json!(0), &json!(5)));
+    let f = app.call("folder", &json!({"prefix": ["Sistemas/Razas/", "Sistemas/Magia"]})).unwrap();
+    assert!(f.as_array().unwrap().iter().any(|x| x["heading"] == "Vraek: T3"));
+}
+
+#[test]
+fn las_clases_principales_van_cada_cinco_niveles_y_las_subclases_siguen_a_la_suya() {
+    let t = T::new();
+    let id = t.ok("sheet.create", json!({"character_id": t.person("Lira")}));
+    let entry = |c: &str, k: i64| { let g = t.list("classes", json!({"name": c})).remove(0); t.list("class_tiers", json!({"class_id": g["id"], "tier": k})).remove(0)["id"].clone() };
+    let row = |c: &str, k: i64, l: i64| json!({"table": "sheet_tiers", "row": {"sheet_id": id, "tier_id": entry(c, k), "level": l}});
+    // Sin clase principal no hay subclase, y la principal solo entra en su nivel.
+    t.no("save", row("Clérigo", 0, 1)); t.no("save", row("Interprete", 0, 3)); t.no("save", row("Interprete", 0, 21));
+    t.ok("save", row("Interprete", 0, 0));
+    t.no("save", row("Guerrero", 0, 0));
+    for c in ["Clérigo", "Danzador", "Adalid", "Bardo"] { t.ok("save", row(c, 0, 1)); }
+    t.no("save", row("Borracho", 0, 2)); t.no("save.many", json!({"rows": [row("Borracho", 0, 2)]}));
+    t.ok("save", row("Interprete", 1, 2));
+    // Con Guerrero desde el nivel 5, Borracho vale a partir de ahí.
+    let link = t.ok("save", row("Guerrero", 0, 5))["id"].clone();
+    t.no("save", json!({"table": "sheet_tiers", "row": {"id": link, "level": 6}}));
+    t.no("save", row("Borracho", 0, 4)); t.ok("save", row("Borracho", 0, 5));
+    let v = t.ok("sheet.view", json!({"id": id}));
+    assert_eq!(v["main_levels"], json!([0, 5, 10, 15, 20]));
+    let find = |n: &str| v["available"].as_array().unwrap().iter().find(|x| x["tier"]["class_name"] == n).unwrap().clone();
+    assert_eq!((&find("Monje")["main"], &find("Monje")["since"]), (&json!("Guerrero"), &json!(5)));
+    assert_eq!((&find("Mago")["main"], &find("Mago")["since"]), (&json!("Hechicero"), &Value::Null));
+    // Toda subclase de los documentos tiene su clase principal.
+    let all = t.list("classes", json!({})); let base = |c: &Value| all.iter().filter(|b| b["base"] == 1 && b["stats_json"][0] == c["stats_json"][0]).count();
+    assert!(all.iter().all(|c| base(c) == 1));
+    // Quitar la principal no borra nada: se avisa.
+    t.ok("delete", json!({"table": "sheet_tiers", "id": link}));
+    assert!(t.ok("sheet.view", json!({"id": id}))["warnings"].to_string().contains("Borracho es subclase de Guerrero"));
 }

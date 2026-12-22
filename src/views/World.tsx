@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react'
+import { heldJobs, jobRow } from '../catalogo'
 import { fold } from '../codice'
+import { Forum, type Post } from '../foro'
 import { remove, type Row, save, useData, useDraft } from '../api'
 import { Confirm, DayPick, dayText, Dialog, Empty, Field, go, KINDS, Load, Num, opts, Page, Pick, Saved, Status, Text, useCalendar, useEntities } from '../ui'
 import { Source } from './Canon'
 import { useRaces } from './Codex'
+import { JobPicker } from './Jobs'
 
 export const canonOpts: [string, string][] = [['borrador', 'Borrador'], ['canon', 'Canon'], ['rumor', 'Rumor'], ['descartado', 'Descartado']]
 const KNOW: Record<string, string> = { sabe: 'Lo sabe', sospecha: 'Lo sospecha', cree_falso: 'Cree otra cosa', olvido: 'Lo olvidó', ignora: 'No lo sabe' }
 
 export function World({ id, sub }: { id?: string; sub?: string }) {
   const { data, error } = useData<Row[]>('list', { table: 'entities' })
-  const [kind, setKind] = useState('')
-  const [q, setQ] = useState('')
   const [add, setAdd] = useState<Row>()
   if (!data) return <div className="page"><Load error={error} /></div>
   if (id) { const e = data.find((x) => x.id === id); return e?.kind === 'personaje' ? <Moved to={`personajes/${id}${sub ? `/${({ rol: 'hoja', ficha: 'perfil', sucesos: 'trama' } as Row)[sub] ?? sub}` : ''}`} /> : e ? <Entity key={id} e={e} tab={sub} /> : <Page title="Ficha"><Empty title="Esta ficha ya no existe"><a href="#/mundo">Volver al mundo</a></Empty></Page> }
   if (sub === 'hechos') return <Facts />
-  const rows = data.filter((e) => (!kind || e.kind === kind) && (!q || (e.name + e.aliases_json.join(' ')).toLowerCase().includes(q.toLowerCase())))
-  return <Page title="Fichas del mundo" intro="Personajes, deidades, lugares y todo lo que existe en Arkenadia." actions={<><a className="button" href="#/mundo//hechos">Hechos y secretos</a><button className="primary" onClick={() => setAdd({ kind: kind || 'personaje', name: '', summary: '' })}>Crear ficha</button></>}>
-    <div className="toolbar"><div className="chips" role="group" aria-label="Tipo de ficha"><button aria-pressed={!kind} onClick={() => setKind('')}>Todo</button>{Object.entries(KINDS).map(([k, t]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{t} {data.filter((e) => e.kind === k).length}</button>)}</div><input aria-label="Filtrar por nombre" placeholder="Filtrar por nombre" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    {!data.length ? <Empty title="El mundo está vacío">Revisa las propuestas de tu lore en la <a href="#/bandeja">bandeja</a> o crea la primera ficha.</Empty> : !rows.length ? <Empty title="Ninguna ficha coincide">Cambia el filtro.</Empty>
-      : <ul className="index">{rows.map((e) => <li key={e.id} className={`edge ${e.status}`}><a href={`#/${e.kind === 'personaje' ? 'personajes' : 'mundo'}/${e.id}`}><strong>{e.name}</strong><small>{KINDS[e.kind]}</small><span>{e.summary}</span><Status s={e.status} /></a></li>)}</ul>}
+  return <Page title="Fichas del mundo" intro="Personajes, deidades, lugares y todo lo que existe en Arkenadia." actions={<><a className="button" href="#/mundo//hechos">Hechos y secretos</a><button className="primary" onClick={() => setAdd({ kind: 'personaje', name: '', summary: '' })}>Crear ficha</button></>}>
+    {!data.length ? <Empty title="El mundo está vacío">Revisa las propuestas de tu lore en la <a href="#/bandeja">bandeja</a> o crea la primera ficha.</Empty>
+      : <Forum filters={[{ name: 'Tipo de ficha', all: `Todo ${data.length}`, values: Object.entries(KINDS).filter(([k]) => data.some((e) => e.kind === k)).map(([, t]) => t) }]} none="Ninguna ficha coincide"
+        posts={data.map((e): Post => ({ key: e.id, href: `#/${e.kind === 'personaje' ? 'personajes' : 'mundo'}/${e.id}`, title: e.name, lead: e.aliases_json.join(', '), text: e.summary, tags: [KINDS[e.kind], ...(e.lore ? ['Del lore'] : [])], edge: e.status, foot: <Status s={e.status} /> }))} />}
     {add && <Dialog title="Ficha nueva" onClose={() => setAdd(undefined)}><Pick label="Tipo" value={add.kind} options={Object.entries(KINDS)} onChange={(v) => setAdd({ ...add, kind: v })} /><Text label="Nombre" value={add.name} onChange={(v) => setAdd({ ...add, name: v })} /><Text label="Resumen" rows={3} value={add.summary} onChange={(v) => setAdd({ ...add, summary: v })} />
       <button className="primary" onClick={async () => { const r = await save('entities', add, `Crear ${add.name}`); if (r) { setAdd(undefined); go(`${r.kind === 'personaje' ? 'personajes' : 'mundo'}/${r.id}`) } }}>Crear ficha</button></Dialog>}
   </Page>
@@ -58,7 +58,8 @@ export function Profile({ id, name }: { id: string; name: string }) {
 function ProfileForm({ row, name }: { row: Row; name: string }) {
   const { draft, set, state } = useDraft('profiles', row, `Perfil de ${name}`)
   const races = useRaces().data ?? [], race = races.find((r) => fold(r.name) === fold(draft.race.trim()))
-  return <section><div className="row between"><h2>Perfil</h2><Saved s={state} /></div><div className="cols three"><Field label="Raza">{(id) => <><input id={id} list="razas" value={draft.race} onChange={(e) => set({ race: e.target.value })} /><datalist id="razas">{races.map((r) => <option key={r.slug} value={r.name} />)}</datalist>{race && <small><a href={`#/razas/${race.slug}`}>Ver {race.name}</a>: {race.stats.join(' ')}</small>}</>}</Field>{[['age', 'Edad'], ['occupation', 'Oficio']].map(([k, l]) => <Text key={k} label={l} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</div>
+  return <section><div className="row between"><h2>Perfil</h2><Saved s={state} /></div><div className="cols three"><Field label="Raza">{(id) => <><input id={id} list="razas" value={draft.race} onChange={(e) => set({ race: e.target.value })} /><datalist id="razas">{races.map((r) => <option key={r.slug} value={r.name} />)}</datalist>{race && <small><a href={`#/razas/${race.slug}`}>Ver {race.name}</a>: {race.stats.join(' ')}</small>}</>}</Field><Text label="Edad" value={draft.age} onChange={(age) => set({ age })} /></div>
+    <h3>A qué se dedica</h3><JobPicker jobs={heldJobs(draft)} onChange={(j) => set(jobRow(j))} />
     {PROFILE.map(([k, l, r]) => <Text key={k} label={l} rows={r} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</section>
 }
 

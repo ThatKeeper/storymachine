@@ -8,7 +8,7 @@ const person = async (page: Page, n: string) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Crear ficha' }).click()
   await expect(page.getByRole('heading', { name: n })).toBeVisible()
 }
-const count = async (page: Page, n: number) => { await page.goto('/#/mundo'); await expect(page.locator('.index > li')).toHaveCount(n) }
+const count = async (page: Page, n: number) => { await page.goto('/#/mundo'); await expect(page.locator('.forum > li')).toHaveCount(n) }
 
 test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ page, context, browser }) => {
   await person(page, 'Aria')

@@ -48,12 +48,12 @@ test('un personaje sabe un secreto y otro no', async () => {
   await btn('Escribir un hecho').click()
   await page.getByLabel('Qué es lo que se puede saber').fill('El Luxarca conoce la entrada a Darreso')
   await page.getByLabel('Es un secreto').check(); await btn('Guardar hecho').click()
-  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Aria'); await page.locator('.index a').click()
+  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Aria'); await page.locator('.forum a').click()
   await page.getByRole('tab', { name: 'Qué sabe' }).click()
   await expect(page.locator('.k-state')).toHaveText('No lo sabe')
   await btn('Decidir').click(); await page.getByLabel('Cómo lo supo').fill('Leyó el sello'); await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click()
   await expect(page.locator('.k-state')).toHaveText('Lo sabe')
-  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Borin'); await page.locator('.index a').click()
+  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Borin'); await page.locator('.forum a').click()
   await page.getByRole('tab', { name: 'Qué sabe' }).click()
   await expect(page.locator('.k-state')).toHaveText('No lo sabe')
 })
@@ -80,10 +80,18 @@ test('reparte el texto para Discord y guarda la aprobación', async () => {
 })
 
 test('crea una hoja y la lleva al combate', async () => {
-  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Aria'); await page.locator('.index a').click()
+  await nav('Fichas'); await page.getByLabel('Filtrar por nombre').fill('Aria'); await page.locator('.forum a').click()
   await page.getByRole('tab', { name: 'Hoja', exact: true }).click(); await btn('Crear hoja de nivel 0').click()
   await btn('Añadir clase o tier').click(); await page.getByRole('dialog').getByRole('button', { name: /^Guerrero/ }).click()
   await expect(page.locator('.tier')).toHaveCount(1)
+  // Solo se ofrecen subclases de su clase principal, y clases principales cada cinco niveles.
+  const offer = async (l: number, yes: RegExp[], no: RegExp[]) => {
+    await page.getByLabel('Nivel', { exact: true }).fill(String(l)); await page.locator('.path > li').nth(l).locator('.slot').click()
+    const d = page.getByRole('dialog'); for (const n of yes) await expect(d.getByRole('button', { name: n }).first()).toBeVisible(); for (const n of no) await expect(d.getByRole('button', { name: n })).toHaveCount(0)
+    await d.getByRole('button', { name: 'Cerrar' }).click()
+  }
+  await offer(1, [/^Borracho/, /^Monje/], [/^Clérigo/, /^Interprete/]); await offer(5, [/^Borracho/, /^Interprete/], [/^Clérigo/])
+  await page.getByLabel('Nivel', { exact: true }).fill('0')
   await page.getByLabel('Fuerza base').fill('30')
   await expect(page.locator('.warnings')).toContainText('el nivel 0 da 0')
   await nav('Combate'); await page.getByLabel('Nombre del encuentro').fill('Emboscada'); await btn('Preparar encuentro').click()
@@ -112,26 +120,26 @@ test('dados, laboratorio, reglas y búsqueda', async () => {
 })
 
 test('razas, bestiario y genética se leen completos', async () => {
-  await page.goto('/#/razas'); await expect(page.locator('.roster li')).toHaveCount(17)
+  await page.goto('/#/razas'); await expect(page.locator('.forum li')).toHaveCount(17)
   await page.getByRole('link', { name: /^Arachneas/ }).click()
-  await expect(page.locator('.plate')).toContainText('+3Destreza'); await expect(page.locator('.lore h2')).toContainText(['Origen y paradero actual', 'Fisionomía'])
+  await expect(page.locator('.bonus')).toContainText('+3Destreza'); await expect(page.locator('.lore h2')).toContainText(['Origen y paradero actual', 'Fisionomía'])
   await page.getByText('Redes sensoras').click(); await expect(page.locator('.build[open]')).toContainText('x3 Tela / x2 Cuero')
   await page.goto('/#/razas/orco-goblino'); await page.getByRole('link', { name: 'Orcos', exact: true }).click(); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Orcos')
-  await page.goto('/#/bestiario'); await expect(page.locator('.beasts tbody tr')).toHaveCount(20); await expect(page.locator('.beasts td a')).toHaveCount(34)
-  await page.getByRole('group', { name: 'Doma' }).getByRole('button', { name: 'Pasiva' }).click(); await expect(page.locator('.beasts tbody th').filter({ hasText: 'Gorelith' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Golgoth' }).click(); await page.getByRole('tab', { name: 'Juvenil' }).click()
+  await page.goto('/#/bestiario'); await expect(page.locator('.forum > li')).toHaveCount(20); await expect(page.locator('.intro')).toContainText('34 etapas')
+  await page.getByRole('group', { name: 'Doma' }).getByRole('button', { name: 'Doma pasiva' }).click(); await expect(page.locator('.post-title').filter({ hasText: 'Gorelith' })).toHaveCount(0)
+  await page.locator('.post', { hasText: 'Golgoth' }).first().click(); await page.getByRole('tab', { name: 'Juvenil' }).click()
   await page.getByRole('link', { name: 'GOLGOTH ADULTO' }).click(); await expect(page.getByRole('tab', { name: 'Adulto' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Tirar Constitución: 3d20 + 15' }).click(); await expect(page.locator('.toast:not(.ghost)')).toContainText('Constitución de Golgoth')
-  await page.goto('/#/genetica'); await expect(page.locator('.scale li')).toHaveCount(38)
+  await page.goto('/#/genetica'); await expect(page.locator('.forum > li')).toHaveCount(38)
   await page.getByRole('tab', { name: 'Descendencia' }).click(); await expect(page.locator('.lore')).toContainText('Maldito durante la Gestación')
 })
 
 test('todas las pantallas cargan sin errores ni desbordes', async () => {
   // Sin fundidos, cada medida es de la pantalla nueva y no de la que se va.
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const all = ['inicio', 'personajes', 'personajes/nuevo', 'razas', 'razas/arachneas', 'razas/parcas', 'bestiario', 'bestiario/grifo/2', 'genetica', 'genetica/reglas', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude', 'ajustes']
+  const all = ['inicio', 'personajes', 'personajes/nuevo', 'razas', 'razas/arachneas', 'razas/parcas', 'bestiario', 'bestiario/grifo/2', 'genetica', 'genetica/reglas', 'trabajos', 'trabajos/artesano', 'trabajos/minero', 'catalogo', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude', 'ajustes']
   await page.goto('/#/personajes'); const aria = (await page.locator('.cast a', { hasText: 'Aria' }).getAttribute('href'))!.slice(2)
-  all.push(aria, `${aria}/trama`, `${aria}/perfil`, `${aria}/sabe`)
+  all.push(aria, `${aria}/obtenido`, `${aria}/trama`, `${aria}/perfil`, `${aria}/sabe`)
   for (const [width, height] of [[1440, 900], [820, 1100], [390, 844]]) {
     await page.setViewportSize({ width, height })
     for (const r of all) {

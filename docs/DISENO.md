@@ -19,4 +19,6 @@ Un solo aspecto: negro y oro, con la estructura de Prisma (dos filas de pestaña
 
 **El borde izquierdo indica certeza:** continuo, canon; discontinuo, borrador; punteado, rumor. El estado también se escribe siempre con texto.
 
-Reglas: listas con líneas en vez de tarjetas, texto en minúscula normal, verbos concretos en los botones, los errores dicen cómo arreglarlos, foco visible y movimiento reducido respetado.
+Foro: el códice, las fichas y los documentos se recorren como publicaciones en bloque con etiquetas (`src/foro.tsx`) y se leen en hilos de bloques plegables (D-19). Fuera del foro, listas con líneas.
+
+Reglas: texto en minúscula normal, verbos concretos en los botones, los errores dicen cómo arreglarlos, foco visible y movimiento reducido respetado.

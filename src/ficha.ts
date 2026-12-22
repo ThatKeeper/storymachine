@@ -1,5 +1,6 @@
 // La ficha de personaje de Arkenadia: bonos de raza, rasgos de nacimiento y la plantilla para Discord.
 import type { Row } from './api'
+import { jobText } from './catalogo'
 import type { Race, Trait } from './codice'
 import { STATS } from './ui'
 
@@ -64,20 +65,21 @@ export function discordSheet(e: Row, p: Row | undefined, v: Row): string {
   const s = v.sheet, m = coins(s.money), genes = s.genes_json as Gene[], bag = BAGS.find(([n]) => n === s.bag)
   const classes = [...new Set(v.owned.map((t: Row) => t.class_name))].join(', ')
   const stat = (k: string) => {
-    const b = [[s.race_json[k], 'raza'], [v.class_bonus[k], 'clases'], [v.gene_bonus[k], 'genética'], [s.bonuses_json[k], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
+    const b = [[s.race_json[k], 'raza'], [v.class_bonus[k], 'clases'], [v.gene_bonus[k], 'genética'], [v.item_bonus[k], 'objetos'], [s.bonuses_json[k], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
     return `◇ **${k}:**\n   ➤ **Puntos base:** +${s.stats_json[k]} (1d${s.stats_json[k]})\n   ➤ **Bonificaciones:** ${b.length ? `${b.join(', ')} (${die(s.stats_json[k], v.bonus[k])})` : ''}`
   }
   const gene = (good: boolean) => ['Anómalo', 'Basal', 'Corporal'].map((k, i) => { const g = genes.filter((x) => x.good === good && x.kind === k); return `➣ **\`${'ⒶⒷⒸ'[i]}\`** ${g.map((x) => `\`[ T${x.tier} | ${good ? '-' : '+'}${x.tier} PR ]\` ${x.name}`).join(', ') || 'Ninguno'}` }).join('\n')
   const levels = [...new Set<number>(v.owned.map((t: Row) => t.level))].sort((a, b) => a - b)
   return [
     '╔════════════════════════╗\n✦✦✦ **FICHA DE PERSONAJE** ✦✦✦\n╚════════════════════════╝',
-    [['Nombre', e.name], ['Edad', p?.age], ['Raza', p?.race], ['Clase', classes], ['Trabajo', p?.occupation], ['Nivel', `${s.level}/20`], ['Vida', v.hp], [`Mochila (${bag?.[1] ?? 'propia'})`, `${s.items_json.filter((i: Row) => i.name).length}/${s.bag}`]].map(([k, x]) => `◆ **${k}:** ${x ?? ''} ✦`).join('\n'),
+    [['Nombre', e.name], ['Edad', p?.age], ['Raza', p?.race], ['Clase', classes], ['Trabajo', jobText(p)], ['Nivel', `${s.level}/20`], ['Vida', v.hp], [`Mochila (${bag?.[1] ?? 'propia'})`, `${s.items_json.filter((i: Row) => i.name).length}/${s.bag}`]].map(([k, x]) => `◆ **${k}:** ${x ?? ''} ✦`).join('\n'),
     ...(p?.personality ? [head('PERSONALIDAD'), p.personality] : []), ...(p?.biography ? [head('HISTORIA'), p.biography] : []),
     '╔════════════════════════╗\n✦✦✦ **ATRIBUTOS** ✦✦✦\n╚════════════════════════╝', STATS.map(stat).join('\n\n'),
     `${bar}\n**CLASES POR NIVEL**\n${bar}`, levels.map((l) => v.owned.filter((t: Row) => t.level === l).map((t: Row) => `➣ **\`[Lvl. ${l}]\`** ${t.class_name} — **${t.name}**`).join('\n')).join('\n') || 'Sin clase',
     ...(genes.length ? [`${bar}\n**FICHA GENÉTICA**\n${bar}`, `➤ **RASGOS POSITIVOS:**\n${gene(true)}`, `➤ **RASGOS NEGATIVOS:**\n${gene(false)}`, `➤ **PR Total:** ${pr(genes)}`] : []),
     head('DINERO'), ['cobre', 'plata', 'oro', 'platino'].map((k) => `➤ **${k[0].toUpperCase() + k.slice(1)}:** ${m[k]} monedas`).join('\n'),
-    head('INVENTARIO'), Array.from({ length: Math.max(s.bag, s.items_json.length) }, (_, i) => `➤ **Slot ${i + 1}:** ${s.items_json[i]?.name ? `${s.items_json[i].name} (${s.items_json[i].qty})` : 'Vacío'}`).join('\n'),
+    head('INVENTARIO'), Array.from({ length: Math.max(s.bag, s.items_json.length) }, (_, i) => `➤ **Slot ${i + 1}:** ${s.items_json[i]?.name ? `${s.items_json[i].name} (${s.items_json[i].qty})${s.items_json[i].on ? ', puesto' : ''}` : 'Vacío'}`).join('\n'),
+    ...([['escaramuza', 'ESCARAMUZAS'], ['magia', 'MAGIAS'], ['requiem', 'RÉQUIEMS'], ['otro', 'OTROS']].flatMap(([k, t]) => { const l = s.powers_json.filter((x: Row) => x.kind === k); return l.length ? [head(t), l.map((x: Row) => `➤ **${x.name}**${x.tag ? ` (${x.tag})` : ''}`).join('\n')] : [] })),
     ...(s.inventory.trim() ? [s.inventory.trim()] : []),
   ].join('\n\n')
 }

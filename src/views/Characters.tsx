@@ -1,11 +1,16 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { act, remove, type Row, save, toast, useData, useDraft } from '../api'
+import { type Held, jobRow, jobText } from '../catalogo'
 import { fold, ORDER, type Race } from '../codice'
-import { BAGS, COINS, coins, die, discordSheet, type Gene, geneNotes, pickDefaults, portrait, pr, raceBonus, sign, slots, toGene } from '../ficha'
+import { die, discordSheet, type Gene, geneNotes, pickDefaults, portrait, pr, raceBonus, sign, slots, toGene } from '../ficha'
+import { Block, Thread } from '../foro'
 import { morph, useTween } from '../motion'
-import { Confirm, Dialog, Empty, Field, go, Load, Meter, Num, Page, Pick, Saved, STATS, Status, Text } from '../ui'
+import { Confirm, Dialog, Empty, go, Load, Meter, Num, Page, Pick, Saved, STATS, Status, Text } from '../ui'
 import { Board } from './Board'
+import { Source } from './Canon'
 import { Skills, useGenes, useRaces } from './Codex'
+import { JobPicker } from './Jobs'
+import { Obtained } from './Obtained'
 import { canonOpts, Knows, Memories, Profile, Relations } from './World'
 
 /** El sello de un personaje: sus seis estadísticas dibujadas como una gema. */
@@ -28,19 +33,21 @@ export function Characters({ id, sub }: { id?: string; sub?: string }) {
   if (id === 'nuevo') return <Create />
   if (!data) return <div className="page"><Load error={error} /></div>
   if (id) return <Character key={id} id={id} tab={sub} />
-  const rows = data.filter((c) => fold([c.name, c.race, ...(c.classes ?? [])].join(' ')).includes(fold(q)))
+  const mine = data.filter((c) => !c.lore), lore = data.filter((c) => c.lore)
+  const rows = mine.filter((c) => fold([c.name, c.race, ...(c.classes ?? [])].join(' ')).includes(fold(q)))
   return <Page title="Personajes" intro="Cada uno con su ficha, su trama y lo que sabe del mundo." actions={<a className="button primary" href="#/personajes/nuevo">Crear personaje</a>}>
-    {data.length > 5 && <div className="toolbar"><input aria-label="Filtrar personajes" placeholder="Nombre, raza o clase" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
-    {!data.length ? <div className="first"><Seal stats={{ Fuerza: 14, Constitución: 11, Inteligencia: 17, Arcano: 20, Carisma: 9, Destreza: 13 }} names /><div><h2>Aún no hay nadie</h2><p>El creador sigue la ficha de Arkenadia paso a paso: identidad, raza, clase, genética e historia.</p><a className="button primary" href="#/personajes/nuevo">Crear el primero</a><p className="muted">También puedes aceptar los del lore en la <a href="#/bandeja">bandeja de revisión</a>.</p></div></div>
+    {mine.length > 5 && <div className="toolbar"><input aria-label="Filtrar personajes" placeholder="Nombre, raza o clase" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
+    {!mine.length ? <div className="first"><Seal stats={{ Fuerza: 14, Constitución: 11, Inteligencia: 17, Arcano: 20, Carisma: 9, Destreza: 13 }} names /><div><h2>Aún no has creado a nadie</h2><p>El creador sigue la ficha de Arkenadia paso a paso: identidad, raza, clase, genética e historia.</p><a className="button primary" href="#/personajes/nuevo">Crear el primero</a><p className="muted">Los del lore se aceptan en la <a href="#/bandeja">bandeja de revisión</a> y quedan aparte.</p></div></div>
       : <ul className="cast">{rows.map((c, i) => <li key={c.id} style={{ '--i': Math.min(i, 12) } as React.CSSProperties}><a href={`#/personajes/${c.id}`}><span className="frame" style={{ viewTransitionName: `r-${c.id}` }}><Face image={c.image} stats={c.total} name={c.name} /></span><strong>{c.name}</strong><span>{[c.race, c.classes?.join(' y ')].filter(Boolean).join(', ') || c.occupation || 'Sin ficha de rol'}</span>{c.sheet_id && <small>Nivel {c.level}, {c.hp} de vida</small>}</a></li>)}
         <li className="new"><a href="#/personajes/nuevo"><span className="frame"><span aria-hidden="true">+</span></span><strong>Crear personaje</strong></a></li></ul>}
-    {data.length > 0 && !rows.length && <p className="muted">Ningún personaje coincide con «{q}».</p>}
+    {mine.length > 0 && !rows.length && <p className="muted">Ningún personaje coincide con «{q}».</p>}
+    {lore.length > 0 && <section className="lore-cast"><h2>Personajes del lore</h2><p className="muted">Salen de tus documentos. Solo tienen lo que allí se cuenta de ellos.</p><ul className="forum">{lore.map((c) => <li key={c.id}><a className={`post edge ${c.status}`} href={`#/personajes/${c.id}`}><strong className="post-title">{c.name}</strong><span className="cut">{c.summary}</span></a></li>)}</ul></section>}
   </Page>
 }
 
 /* ---------- Creación ---------- */
-type New = { name: string; age: string; occupation: string; personality: string; biography: string; image: string; race: string; picks: string[]; class_id: string; genes: Gene[] }
-const blank: New = { name: '', age: '', occupation: '', personality: '', biography: '', image: '', race: '', picks: [], class_id: '', genes: [] }
+type New = { name: string; age: string; jobs: Held[]; personality: string; biography: string; image: string; race: string; picks: string[]; class_id: string; genes: Gene[] }
+const blank: New = { name: '', age: '', jobs: [], personality: '', biography: '', image: '', race: '', picks: [], class_id: '', genes: [] }
 const KEY = 'personaje-nuevo'
 const kept = (): New => { try { return { ...blank, ...JSON.parse(sessionStorage.getItem(KEY) ?? '{}') } } catch { return blank } }
 const STEPS = ['Identidad', 'Raza', 'Clase', 'Genética', 'Historia', 'Ficha']
@@ -67,17 +74,17 @@ function Create() {
   const missing = [!d.name.trim() && 'un nombre', !race && 'una raza', race && open > 0 && 'repartir los bonos de raza', !cl && 'una clase inicial'].filter(Boolean)
   const create = async () => {
     setBusy(true)
-    const id = await act<string>('character.create', { ...d, race: race?.name ?? '', race_json: rb, genes_json: d.genes, image: d.image || null }, `${d.name.trim()} ya forma parte de Arkenadia.`)
+    const id = await act<string>('character.create', { ...d, ...jobRow(d.jobs), race: race?.name ?? '', race_json: rb, genes_json: d.genes, image: d.image || null }, `${d.name.trim()} ya forma parte de Arkenadia.`)
     setBusy(false)
     if (id) { try { sessionStorage.removeItem(KEY) } catch { /* nada que limpiar */ } go(`personajes/${id}`) }
   }
   const body: ReactNode[] = [
-    <div className="forge-id"><PortraitField image={d.image} onChange={(image) => set({ image })} /><div><Text label="Nombre" value={d.name} onChange={(name) => set({ name })} /><div className="cols"><Text label="Edad" value={d.age} onChange={(age) => set({ age })} /><Text label="Trabajo" value={d.occupation} placeholder="Herrero, cartógrafa, mercenario" onChange={(occupation) => set({ occupation })} /></div></div></div>,
+    <div className="forge-id"><PortraitField image={d.image} onChange={(image) => set({ image })} /><div><Text label="Nombre" value={d.name} onChange={(name) => set({ name })} /><Text label="Edad" value={d.age} onChange={(age) => set({ age })} /><h3>A qué se dedica</h3><JobPicker jobs={d.jobs} onChange={(jobs) => set({ jobs })} /></div></div>,
     <RacePicker races={races} slug={d.race} picks={d.picks} onChange={(race, picks) => set({ race, picks })} />,
-    <><p className="muted">Todo personaje empieza en nivel 0 con una clase base y su pasiva. Las subclases llegan al subir de nivel.</p><ul className="vows">{classes.map((c) => { const p = passives.find((t) => t.class_id === c.id); return <li key={c.id}><button aria-pressed={c.id === d.class_id} onClick={() => set({ class_id: c.id === d.class_id ? '' : c.id })}><strong>{c.name}</strong><small>{[...new Set(c.stats_json)].join(' y ')}</small><span>{c.description}</span>{p && <span className="vow"><b>Pasiva</b>{p.body}</span>}</button></li> })}</ul></>,
+    <><p className="muted">Todo personaje empieza en nivel 0 con una clase base y su pasiva. Podrá tomar otra clase principal en los niveles 5, 10, 15 y 20, y solo subclases de las que tenga.</p><ul className="vows">{classes.map((c) => { const p = passives.find((t) => t.class_id === c.id); return <li key={c.id}><button aria-pressed={c.id === d.class_id} onClick={() => set({ class_id: c.id === d.class_id ? '' : c.id })}><strong>{c.name}</strong><small>{[...new Set(c.stats_json)].join(' y ')}</small><span>{c.description}</span>{p && <span className="vow"><b>Pasiva</b>{p.body}</span>}</button></li> })}</ul></>,
     <GenePicker genes={d.genes} race={race} onChange={(genes) => set({ genes })} />,
     <><Text label="Personalidad" rows={6} value={d.personality} onChange={(personality) => set({ personality })} /><Text label="Historia" rows={14} value={d.biography} hint="Después podrás desplegarla en bloques desde la pestaña Trama." onChange={(biography) => set({ biography })} /></>,
-    <div className="review"><Seal stats={total} names /><div><dl className="facts">{[['Raza', race?.name], ['Clase', cl?.name], ['Edad', d.age], ['Trabajo', d.occupation], ['Nivel', '0 de 20'], ['Vida', String(hp)], ['Genética', d.genes.map((g) => g.name).join(', ') || 'Sin rasgos']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || 'Sin definir'}</dd></div>)}</dl>
+    <div className="review"><Seal stats={total} names /><div><dl className="facts">{[['Raza', race?.name], ['Clase', cl?.name], ['Edad', d.age], ['Trabajo', jobText(jobRow(d.jobs))], ['Nivel', '0 de 20'], ['Vida', String(hp)], ['Genética', d.genes.map((g) => g.name).join(', ') || 'Sin rasgos']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || 'Sin definir'}</dd></div>)}</dl>
       <ul className="tally">{STATS.map((k) => <li key={k}><b>{die(base, total[k] - base)}</b>{k}</li>)}</ul></div></div>,
   ]
   return <div className="page forge"><header className="folio-head"><a href="#/personajes">Personajes</a><h1>{d.name.trim() || 'Nuevo personaje'}</h1><p>{[race?.name, cl?.name].filter(Boolean).join(', ') || 'Su ficha empieza en blanco.'}</p></header>
@@ -120,7 +127,7 @@ export function GenePicker({ genes, race, onChange }: { genes: Gene[]; race?: Ra
 }
 
 /* ---------- Página del personaje ---------- */
-const TABS: [string, string][] = [['hoja', 'Hoja'], ['trama', 'Trama'], ['perfil', 'Perfil'], ['sabe', 'Qué sabe'], ['recuerdos', 'Recuerdos'], ['relaciones', 'Relaciones']]
+const TABS: [string, string][] = [['hoja', 'Hoja'], ['obtenido', 'Obtenido'], ['trama', 'Trama'], ['perfil', 'Perfil'], ['sabe', 'Qué sabe'], ['recuerdos', 'Recuerdos'], ['relaciones', 'Relaciones']]
 function Character({ id, tab = 'hoja' }: { id: string; tab?: string }) {
   const rows = useData<Row[]>('list', { table: 'entities', where: { id } }).data
   const profile = useData<Row[]>('list', { table: 'profiles', where: { character_id: id } }).data, sheet = useData<Row[]>('list', { table: 'sheets', where: { character_id: id } }).data, face = useData<Row[]>('list', { table: 'portraits', where: { character_id: id } }).data
@@ -129,6 +136,7 @@ function Character({ id, tab = 'hoja' }: { id: string; tab?: string }) {
   if (!rows || !profile || !sheet || !face || (sid && !view)) return <div className="page"><Load /></div>
   const e = rows[0], p = profile[0]
   if (!e) return <Page title="Personaje"><Empty title="Este personaje ya no existe"><a href="#/personajes">Ver todos</a></Empty></Page>
+  if (e.lore) return <Lore e={e} kept={!!sheet.length || !!face.length} />
   const at = TABS.some(([k]) => k === tab) ? tab : 'hoja', cls = [...new Set<string>(view?.owned.map((t: Row) => t.class_name) ?? [])]
   const setFace = (image: string) => image ? void save('portraits', { ...(face[0] ? { id: face[0].id } : { character_id: id }), image }, `Retrato de ${e.name}`) : void remove('portraits', face[0].id, `Quitar retrato de ${e.name}`)
   const discord = async () => {
@@ -138,16 +146,24 @@ function Character({ id, tab = 'hoja' }: { id: string; tab?: string }) {
   }
   return <div className={`page hero-page on-${at}`}>
     <header className="hero"><div style={{ viewTransitionName: `r-${id}` }} className="hero-face"><PortraitField image={face[0]?.image} stats={view?.total} name={e.name} onChange={setFace} /></div>
-      <div className="hero-name"><a href="#/personajes">Personajes</a><h1>{e.name}</h1><p>{[p?.race, cls.join(' y '), p?.occupation].filter(Boolean).join(', ') || e.summary}</p>
+      <div className="hero-name"><a href="#/personajes">Personajes</a><h1>{e.name}</h1><p>{[p?.race, cls.join(' y '), jobText(p)].filter(Boolean).join(', ') || e.summary}</p>
         {view && <div className="hero-level"><span>Nivel <b>{view.sheet.level}</b></span><Meter value={view.sheet.xp} max={view.next_xp ?? view.sheet.xp} label={`${view.sheet.xp} de ${view.next_xp ?? view.sheet.xp} de experiencia`} /><span><b>{view.hp}</b> de vida</span></div>}</div>
       <div className="hero-acts"><Status s={e.status} />{view && <button onClick={() => void discord()}>Preparar para Discord</button>}<Confirm ask="Borrar personaje y sus datos" onYes={() => { void remove('entities', id, `Borrar ${e.name}`); go('personajes') }}>Borrar</Confirm></div></header>
     <div className="tabs" role="tablist">{TABS.map(([k, t]) => <a role="tab" key={k} aria-selected={at === k} href={`#/personajes/${id}/${k}`}>{t}{at === k && <i className="mark" />}</a>)}</div>
     <div className="tab-body">
       {at === 'hoja' && (view ? <Sheet row={sheet[0]} v={view} name={e.name} profile={p} /> : <Empty title={`${e.name} no tiene hoja de rol`}><p>La hoja guarda estadísticas, clases, genética e inventario.</p><button className="primary" onClick={() => void act('sheet.create', { character_id: id })}>Crear hoja de nivel 0</button></Empty>)}
+      {at === 'obtenido' && (view ? <Obtained row={sheet[0]} v={view} name={e.name} /> : <Empty title={`${e.name} no tiene hoja de rol`}><p>Los objetos, escaramuzas y magias se guardan con su hoja.</p><button className="primary" onClick={() => void act('sheet.create', { character_id: id })}>Crear hoja de nivel 0</button></Empty>)}
       {at === 'trama' && <Board who={id} name={e.name} />}
       {at === 'perfil' && <About e={e} />}
       {at === 'sabe' && <Knows id={id} name={e.name} />}{at === 'recuerdos' && <Memories id={id} />}{at === 'relaciones' && <Relations id={id} name={e.name} />}</div>
   </div>
+}
+/** Un personaje de los documentos: solo se lee lo que cuentan de él. */
+function Lore({ e, kept }: { e: Row; kept: boolean }) {
+  return <Thread back={['personajes', 'Personajes']} title={e.name} lead={e.aliases_json.join(', ')} tags={['Personaje del lore']}>
+    <Block title="Lo que se sabe"><p className="pre">{e.summary.replace(/_([^_]+)_/g, '«$1»') || 'Los documentos solo lo nombran.'}</p><p><Source id={e.section_id} /></p></Block>
+    <div className="row lore-acts"><Status s={e.status} /><Confirm ask="Sí, darle hoja, trama y perfil" onYes={() => void save('entities', { id: e.id, lore: 0 }, `Jugar con ${e.name}`, `${e.name} ya es uno de tus personajes.`)}>Pasarlo a mis personajes</Confirm></div>
+    {kept && <p className="muted">Lo que le añadiste antes sigue guardado y volverá a verse si lo pasas a tus personajes.</p>}</Thread>
 }
 function About({ e }: { e: Row }) {
   const { draft, set, state } = useDraft('entities', e, `Editar ${e.name}`)
@@ -168,19 +184,21 @@ function Sheet({ row, v, name, profile }: { row: Row; v: Row; name: string; prof
   const start = rules?.stat_inicial ?? 5, max = rules?.nivel_maximo ?? 20, points = draft.level * (rules?.puntos_por_nivel ?? 6), spent = STATS.reduce((n, s) => n + draft.stats_json[s] - start, 0)
   const roll = async (s: string) => { const r = await act('roll', { expression: die(draft.stats_json[s], bonus[s]), sheet_id: '', stats: {}, label: `${s} de ${name}` }); if (r) toast(`${s}: ${r.total} (${die(draft.stats_json[s], bonus[s])})`) }
   const put = (k: 'stats_json' | 'bonuses_json', s: string, n: number) => { if (Number.isFinite(n)) set({ [k]: { ...draft[k], [s]: Math.trunc(n) } }) }
+  const by = (k: string) => draft.powers_json.filter((p: Row) => p.kind === k).map((p: Row) => p.name).join(', ')
+  const got = [['Objetos', draft.items_json.filter((i: Row) => i.name).map((i: Row) => (i.qty > 1 ? `${i.name} (${i.qty})` : i.name)).join(', ')], ['Escaramuzas', by('escaramuza')], ['Magias', by('magia')], ['Réquiems', by('requiem')], ['Otros', by('otro')]].filter(([, x]) => x)
   const gn = geneNotes(genes, race), ready = v.next_xp != null && draft.xp >= v.next_xp && draft.level < max
   const levels = Array.from({ length: Math.max(draft.level, ...v.owned.map((t: Row) => t.level)) + 1 }, (_, i) => i)
   return <><div className="row between sheet-top"><div className="points"><span>{spent <= points ? <><b>{points - spent}</b> {points - spent === 1 ? 'punto' : 'puntos'} por repartir</> : <><b className="warn">{spent - points}</b> puntos de más</>}</span>{points > 0 && <Meter value={spent} max={points} label={`${spent} de ${points} puntos repartidos`} />}</div><Saved s={state} /></div>
     {v.warnings.length > 0 && <ul className="warnings">{v.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
-    <ul className="attrs">{STATS.map((s) => { const parts = [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética']].filter(([n]) => n); return <li key={s}><h3>{s}</h3><button className="die" disabled={draft.stats_json[s] < 1} onClick={() => void roll(s)} aria-label={`Tirar ${die(draft.stats_json[s], bonus[s])} de ${s}`}><b key={draft.stats_json[s]}>1d{draft.stats_json[s]}</b>{bonus[s] !== 0 && <span key={bonus[s]}>{sign(bonus[s])}</span>}</button>
+    <ul className="attrs">{STATS.map((s) => { const parts = [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética'], [v.item_bonus[s], 'objetos']].filter(([n]) => n); return <li key={s}><h3>{s}</h3><button className="die" disabled={draft.stats_json[s] < 1} onClick={() => void roll(s)} aria-label={`Tirar ${die(draft.stats_json[s], bonus[s])} de ${s}`}><b key={draft.stats_json[s]}>1d{draft.stats_json[s]}</b>{bonus[s] !== 0 && <span key={bonus[s]}>{sign(bonus[s])}</span>}</button>
       <div className="step"><button aria-label={`Quitar un punto de ${s}`} disabled={draft.stats_json[s] <= 1} onClick={() => put('stats_json', s, draft.stats_json[s] - 1)}>−</button><input type="number" aria-label={`${s} base`} min={1} value={draft.stats_json[s]} onChange={(e) => put('stats_json', s, e.target.valueAsNumber)} /><button aria-label={`Añadir un punto a ${s}`} onClick={() => put('stats_json', s, draft.stats_json[s] + 1)}>+</button></div>
       <small>{parts.map(([n, t]) => `${sign(n)} ${t}`).join(', ') || 'Sin bonos'}</small><label className="other">Otros<input type="number" aria-label={`${s}, otros bonos`} value={draft.bonuses_json[s] ?? 0} onChange={(e) => put('bonuses_json', s, e.target.valueAsNumber)} /></label></li> })}</ul>
     <div className="sheet-cols"><section><div className="row between"><h2>Camino</h2><div className="row"><button onClick={() => setPick(draft.level)}>Añadir clase o tier</button></div></div>
       <div className="climb"><Num label="Nivel" min={0} max={max} value={draft.level} onChange={(n) => set({ level: Math.min(max, Math.max(0, n)) })} /><Num label="Experiencia" min={0} value={draft.xp} onChange={(n) => set({ xp: Math.max(0, n) })} />{v.next_xp != null && (ready ? <button className="primary" onClick={() => { set({ level: draft.level + 1 }); void flush() }}>Subir a nivel {draft.level + 1}</button> : <small>Nivel {draft.level + 1} a los {v.next_xp.toLocaleString('es')}</small>)}</div>
-      <ol className="path">{levels.map((l) => { const own = v.owned.filter((t: Row) => t.level === l); return <li key={l} className={own.length ? 'taken' : ''}><span className="rung">{l}</span><div>{own.map((t: Row) => <details key={t.link_id} className="tier"><summary><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : 'Pasiva'}{t.action && `, acción ${t.action.toLowerCase()}`}{t.cooldown ? `, recarga ${t.cooldown}` : ''}</small></summary><p className="pre">{t.body}</p><button className="quiet" onClick={() => void remove('sheet_tiers', t.link_id, `Quitar ${t.name}`)}>Quitar</button></details>)}{!own.length && <button className="slot" onClick={() => setPick(l)}>{l ? 'Elegir tier o subclase' : 'Elegir clase inicial'}</button>}</div></li> })}</ol></section>
+      <ol className="path">{levels.map((l) => { const own = v.owned.filter((t: Row) => t.level === l); return <li key={l} className={own.length ? 'taken' : ''}><span className="rung">{l}</span><div>{own.map((t: Row) => <details key={t.link_id} className="tier"><summary><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : 'Pasiva'}{t.action && `, acción ${t.action.toLowerCase()}`}{t.cooldown ? `, recarga ${t.cooldown}` : ''}</small></summary><p className="pre">{t.body}</p><button className="quiet" onClick={() => void remove('sheet_tiers', t.link_id, `Quitar ${t.name}`)}>Quitar</button></details>)}{!own.length && <button className="slot" onClick={() => setPick(l)}>{!l ? 'Elegir clase inicial' : v.main_levels.includes(l) ? 'Elegir clase principal, subclase o tier' : 'Elegir tier o subclase'}</button>}</div></li> })}</ol></section>
       <div><section><div className="row between"><h2>Raza</h2><button className="quiet" onClick={() => setEdit('raza')}>{race ? 'Cambiar' : 'Elegir'}</button></div>{race ? <><p><a href={`#/razas/${race.slug}`}>{race.name}</a> <span className="muted">{race.epithet}</span></p><Skills rows={race.skills} /></> : <p className="muted">{profile?.race || 'Sin raza elegida.'}</p>}</section>
         <section><div className="row between"><h2>Genética</h2><button className="quiet" onClick={() => setEdit('genes')}>{genes.length ? 'Cambiar' : 'Elegir rasgos'}</button></div>{genes.length ? <><ul className="gene-list">{[...genes].sort((a, b) => +a.good - +b.good).map((g) => <li key={g.name} className={g.good ? 'gain' : 'loss'}><strong>{g.name}</strong><small>{g.kind}, {g.good ? `−${g.tier}` : `+${g.tier}`} PR</small><p>{g.effect}</p></li>)}</ul><p className="muted">Total: {sign(pr(genes))} PR.</p></> : <p className="muted">Nació sin rasgos.</p>}{gn.length > 0 && <ul className="warnings">{gn.map((n) => <li key={n}>{n}</li>)}</ul>}</section>
-        <Bag draft={draft} set={set} /></div></div>
+        <section><div className="row between"><h2>Obtenido</h2><a href={`#/personajes/${row.character_id}/obtenido`}>Abrir</a></div>{got.length ? <ul className="plain-list">{got.map(([k, x]) => <li key={k}><b>{k}</b>: {x}</li>)}</ul> : <p className="muted">Sin objetos, escaramuzas ni magias todavía.</p>}</section></div></div>
     <Text label="Notas de rol" rows={3} value={draft.notes} onChange={(x) => set({ notes: x })} />
     {pick !== undefined && <TierPicker v={v} sheet={row.id} level={pick} onClose={() => setPick(undefined)} />}
     {edit === 'raza' && <RaceDialog races={races} race={race} profile={profile} row={row} name={name} onClose={() => setEdit(undefined)} />}
@@ -194,17 +212,13 @@ function RaceDialog({ races, race, profile, row, name, onClose }: { races: Race[
 }
 function TierPicker({ v, sheet, level, onClose }: { v: Row; sheet: string; level: number; onClose: () => void }) {
   const [only, setOnly] = useState(false), [q, setQ] = useState('')
-  const rows = useMemo(() => v.available.filter((x: Row) => (!only || !x.missing.length) && fold(`${x.tier.class_name} ${x.tier.name}`).includes(fold(q))), [v, only, q])
+  // Solo se ofrece lo que el núcleo aceptará en este nivel.
+  const main = v.main_levels.includes(level), taken = v.owned.find((t: Row) => t.base && !t.tier && t.level === level)
+  const fits = (x: Row) => x.tier.base ? x.tier.tier > 0 || (main && !taken) : !x.main || (x.since != null && x.since <= level)
+  const mine = v.owned.filter((t: Row) => t.base && !t.tier && t.level <= level).map((t: Row) => t.class_name).join(' y ')
+  const list = v.main_levels.join(', ').replace(/, (\d+)$/, ' y $1')
+  const rows = useMemo(() => v.available.filter((x: Row) => fits(x) && (!only || !x.missing.length) && fold(`${x.tier.class_name} ${x.tier.name}`).includes(fold(q))), [v, only, q, level])
   return <Dialog title={`Nivel ${level}: clase o tier`} onClose={onClose} wide><div className="toolbar"><input aria-label="Filtrar clases" placeholder="Clase o habilidad" value={q} onChange={(e) => setQ(e.target.value)} /><label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Solo las que ya cumplo</label></div>
-    {!rows.length && <p className="muted">Ninguna coincide.</p>}<ul className="index">{rows.map(({ tier: t, missing: m }: Row) => <li key={t.id}><button onClick={async () => { if (await save('sheet_tiers', { sheet_id: sheet, tier_id: t.id, level }, `Añadir ${t.name}`, `${t.name} añadido.`)) onClose() }}><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : t.base ? 'Clase base' : 'Subclase'}</small><span>{t.body.split('\n').slice(t.tier ? 1 : 0).join(' ')}</span><small className={m.length ? 'warn' : 'good'}>{m.length ? `Falta ${m.join(' y ')}` : 'Cumples los requisitos'}</small></button></li>)}</ul></Dialog>
-}
-function Bag({ draft, set }: { draft: Row; set: (p: Row) => void }) {
-  const m = coins(draft.money), items = draft.items_json as Row[], bag = BAGS.find(([n]) => n === draft.bag), n = Math.max(draft.bag, items.length)
-  const put = (i: number, p: Row) => { const a = Array.from({ length: Math.max(items.length, i + 1) }, (_, j) => items[j] ?? { name: '', qty: 1 }); a[i] = { ...a[i], ...p }; while (a.length && !a.at(-1)!.name) a.pop(); set({ items_json: a }) }
-  const over = items.filter((x) => x.name).length > draft.bag
-  return <section><div className="row between"><h2>Mochila</h2><select aria-label="Tipo de mochila" value={draft.bag} onChange={(e) => set({ bag: +e.target.value })}>{!bag && <option value={draft.bag}>{draft.bag} huecos</option>}{BAGS.map(([k, t]) => <option key={k} value={k}>{t}, {k} huecos</option>)}</select></div>
-    <ul className="bag">{Array.from({ length: n }, (_, i) => <li key={i} className={items[i]?.name ? 'full' : ''}><input aria-label={`Hueco ${i + 1}`} placeholder="Vacío" value={items[i]?.name ?? ''} onChange={(e) => put(i, { name: e.target.value })} />{items[i]?.name && <input type="number" min={1} aria-label={`Cantidad en el hueco ${i + 1}`} value={items[i].qty} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) put(i, { qty: Math.max(1, Math.trunc(e.target.valueAsNumber)) }) }} />}</li>)}</ul>
-    {bag && <small>Hasta {bag[2]} materiales iguales por hueco. El equipo ocupa un hueco entero.</small>}{over && <p className="warn">Llevas más objetos que huecos.</p>}
-    <div className="purse">{COINS.map(([k]) => <Field key={k} label={k[0].toUpperCase() + k.slice(1)}>{(id) => <input id={id} type="number" min={0} value={m[k]} onChange={(e) => { const x = { ...m, [k]: Math.max(0, Math.trunc(e.target.valueAsNumber || 0)) }; set({ money: COINS.reduce((a, [c, v]) => a + x[c] * v, 0) }) }} />}</Field>)}</div>
-    <Text label="Equipo puesto y otras notas" rows={4} value={draft.inventory} onChange={(x) => set({ inventory: x })} /></section>
+    <p className="muted">{taken ? `En este nivel ya tomó ${taken.class_name} como clase principal.` : main ? 'En este nivel puede tomar una clase principal.' : `Las clases principales se toman en los niveles ${list}.`} {mine ? `Las subclases que ves son las de ${mine}.` : 'Las subclases aparecen cuando tenga su clase principal.'}</p>
+    {!rows.length && <p className="muted">Ninguna coincide.</p>}<ul className="index">{rows.map(({ tier: t, missing: m }: Row) => <li key={t.id}><button onClick={async () => { if (await save('sheet_tiers', { sheet_id: sheet, tier_id: t.id, level }, `Añadir ${t.name}`, `${t.name} añadido.`)) onClose() }}><strong>{t.class_name}: {t.name}</strong><small>{t.tier ? `Tier ${t.tier}` : t.base ? 'Clase principal' : 'Subclase'}</small><span>{t.body.split('\n').slice(t.tier ? 1 : 0).join(' ')}</span><small className={m.length ? 'warn' : 'good'}>{m.length ? `Falta ${m.join(' y ')}` : 'Cumples los requisitos'}</small></button></li>)}</ul></Dialog>
 }

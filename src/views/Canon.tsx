@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { act, remove, type Row, save, toast, useData } from '../api'
+import { Block, Forum, jump, type Post, Thread, Toc } from '../foro'
 import { Confirm, DayPick, dayText, Dialog, Empty, KINDS, Load, opts, Page, Pick, Prose, Status, STATUS, Text, useCalendar, useEntities } from '../ui'
 
 const canonOpts: [string, string][] = [['borrador', 'Borrador'], ['canon', 'Canon'], ['rumor', 'Rumor'], ['descartado', 'Descartado']]
@@ -96,8 +97,10 @@ export function Documents({ id, sub }: { id?: string; sub?: string }) {
   const secs = useData<Row[]>(doc ? 'list' : null, { table: 'sections', where: { document_id: id } }).data
   const [raw, setRaw] = useState(false)
   const full = useData(raw && doc ? 'get' : null, { table: 'documents', id }).data
-  useEffect(() => { if (secs && sub) document.getElementById(`s-${sub}`)?.scrollIntoView({ block: 'start' }) }, [secs, sub])
-  const groups = useMemo(() => Object.entries(Object.groupBy(data ?? [], (d) => d.path.split('/').slice(0, -1).join(', ') || 'Otros')), [data])
+  useEffect(() => { if (secs && sub) jump(`s-${sub}`) }, [secs, sub])
+  const folder = (d: Row) => d.path.split('/').slice(0, -1).join(', ') || 'Otros'
+  // Cada título principal abre un bloque; los menores se leen dentro de él.
+  const blocks = useMemo(() => { const out: Row[][] = []; for (const s of secs ?? []) if (s.level <= 2 || !out.length) out.push([s]); else out.at(-1)!.push(s); return out }, [secs])
   const files = async (l: FileList | null) => {
     if (!l) return
     const fs = await Promise.all([...l].filter((f) => /\.(md|txt)$/i.test(f.name)).map(async (f) => ({ path: f.webkitRelativePath || f.name, content: await f.text() })))
@@ -106,12 +109,13 @@ export function Documents({ id, sub }: { id?: string; sub?: string }) {
     if (r) { const n = (s: string) => r.filter((x) => x.state === s).length; toast(`${n('nuevo')} nuevos, ${n('actualizado')} actualizados, ${n('igual')} sin cambios.`) }
   }
   if (!data) return <div className="page"><Load error={error} /></div>
+  if (doc) return <Thread back={['documentos', 'Documentos']} title={doc.title} tags={[folder(doc)]} side={blocks.length > 1 && <Block title="Bloques" note={`${blocks.length}`}><Toc items={blocks.map(([s]): [string, string] => [`s-${s.id}`, s.heading])} /></Block>}>
+    <div className="row end doc-acts"><Pick label="Uso" value={doc.status} options={['borrador', 'canon', 'referencia', 'obsoleto'].map((s) => [s, STATUS[s]])} onChange={(v) => void save('documents', { id: doc.id, status: v }, `Uso de ${doc.title}`)} />
+        <label className="check"><input type="checkbox" checked={!!doc.private} onChange={(e) => void save('documents', { id: doc.id, private: e.target.checked ? 1 : 0 }, `Privacidad de ${doc.title}`)} />Privado: no enviar a Claude</label><button className="quiet" onClick={() => setRaw(!raw)}>{raw ? 'Vista limpia' : 'Texto original'}</button></div>
+    {raw ? <pre>{full?.content}</pre> : blocks.map(([s, ...rest]) => <Block key={s.id} id={`s-${s.id}`} title={s.heading}><div className={s.id === sub ? 'hit' : ''}>{s.body && <Prose>{s.body}</Prose>}</div>{rest.map((x) => <section key={x.id} id={`s-${x.id}`} className={x.id === sub ? 'hit' : ''}><h3>{x.heading}</h3>{x.body && <Prose>{x.body}</Prose>}</section>)}</Block>)}</Thread>
+  const groups = [...new Set(data.map(folder))]
   return <Page title="Documentos" intro="Copias de tus archivos. Los originales no se modifican." actions={<><label className="button">Importar archivos<input className="hidden" type="file" multiple accept=".md,.txt" onChange={(e) => { void files(e.target.files); e.target.value = '' }} /></label><label className="button">Importar carpeta<input className="hidden" type="file" multiple {...{ webkitdirectory: '' }} onChange={(e) => { void files(e.target.files); e.target.value = '' }} /></label></>}>
-    <div className="split"><div className="side">{groups.map(([g, ds]) => <div key={g}><h3>{g}</h3>{ds!.map((d) => <a key={d.id} className="line" aria-current={d.id === id ? 'true' : undefined} href={`#/documentos/${d.id}`}>{d.title}{d.private ? <small>Privado</small> : null}</a>)}</div>)}</div>
-      {!doc ? <Empty title="Elige un documento">También puedes buscar cualquier frase con Ctrl K.</Empty> : <article className="doc"><header><h2>{doc.title}</h2><div className="row end">
-        <Pick label="Uso" value={doc.status} options={['borrador', 'canon', 'referencia', 'obsoleto'].map((s) => [s, STATUS[s]])} onChange={(v) => void save('documents', { id: doc.id, status: v }, `Uso de ${doc.title}`)} />
-        <label className="check"><input type="checkbox" checked={!!doc.private} onChange={(e) => void save('documents', { id: doc.id, private: e.target.checked ? 1 : 0 }, `Privacidad de ${doc.title}`)} />Privado: no enviar a Claude</label><button className="quiet" onClick={() => setRaw(!raw)}>{raw ? 'Vista limpia' : 'Texto original'}</button></div></header>
-        {raw ? <pre>{full?.content}</pre> : secs?.map((s) => <section key={s.id} id={`s-${s.id}`} className={s.id === sub ? 'hit' : ''}>{s.level <= 2 ? <h3>{s.heading}</h3> : <h4>{s.heading}</h4>}{s.body && <Prose>{s.body}</Prose>}</section>)}</article>}</div>
+    <Forum groups={groups} filters={[{ name: 'Carpeta', all: `Todos ${data.length}`, values: groups }]} none="Ningún documento coincide" posts={data.map((d): Post => ({ key: d.id, href: `#/documentos/${d.id}`, title: d.title, group: folder(d), tags: [folder(d)], foot: STATUS[d.status], count: d.private ? 'Privado' : undefined }))} />
   </Page>
 }
 
