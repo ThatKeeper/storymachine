@@ -1,8 +1,9 @@
-import { type ClipboardEvent, useMemo, useRef, useState } from 'react'
+import { type ClipboardEvent, Fragment, useMemo, useRef, useState } from 'react'
 import { act, type Row, toast } from '../api'
 import type { Thing } from '../catalogo'
 import { fold } from '../codice'
-import { adds, blankGear, counts, damageOf, type Gear, type Kind, KIND, mineralsFor, pieceNotes, plusOf, QUALITY, readGear, rollOf, seal, slotsOf, type Type, typeName, typeOf, TYPES, wear, wornNotes, writeGear } from '../equipo'
+import { adds, blankGear, counts, damageOf, defenseOf, type Gear, type Kind, KIND, mineralsFor, pieceNotes, plusOf, QUALITY, range, readGear, rollOf, seal, slotsOf, type Type, typeName, typeOf, TYPES, wear, wornNotes, writeGear } from '../equipo'
+import { die, sign } from '../ficha'
 import { Block } from '../foro'
 import { CardPhoto, Cover, Photos, upload, useCovers } from '../fotos'
 import { Confirm, Dialog, Field, Load, Num, Pick, STATS, Text } from '../ui'
@@ -92,4 +93,18 @@ function GearForm({ g, fresh, things = [], stats, v, onClose, onSave }: { g: Gea
 export function Worn({ gear, stats, v, name, id }: { gear: Gear[]; stats: Row; v: Row; name: string; id: string }) {
   const on = gear.filter((g) => g.on)
   return <section><div className="row between"><h2>Equipo</h2><a href={`#/personajes/${id}/obtenido`}>Abrir</a></div>{!on.length ? <p className="muted">{gear.length ? 'No lleva nada puesto.' : 'Sin armas ni armadura todavía.'}</p> : <ul className="plain-list worn-list">{on.map((g) => { const r = g.stats?.length ? rollOf(g, stats, v.bonus, v.dice) : ''; return <li key={g.id}><span><b>{g.name}</b> <small>{g.quality} +{plusOf(g)}{g.stat && ` ${g.stat}`}</small></span>{r && <button className="die-btn" aria-label={`Tirar ${g.name}: ${r}`} onClick={() => void rollGear(g, stats, v, name)}>{r}</button>}</li> })}</ul>}</section>
+}
+
+/** En la hoja: lo que se tira de verdad, con la estadística, sus bonos y todo lo que lleva puesto. */
+export function FinalDice({ draft, v, name }: { draft: Row; v: Row; name: string }) {
+  const base = draft.stats_json as Record<string, number>, on = (draft.gear_json as Gear[]).filter((g) => g.on), items = (draft.items_json as Row[]).filter((i) => i.name && i.on)
+  const roll = async (what: string, expression: string) => { const r = await act('roll', { expression, sheet_id: '', stats: {}, label: `${what} de ${name}` }); if (r) toast(`${what}: ${r.total} (${expression})`) }
+  const from = (s: string) => [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética'], ...items.map((i) => [i.bonuses?.[s], i.name]), ...on.map((g) => [g.bonuses?.[s], g.name]), [draft.bonuses_json[s], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
+    .concat(on.flatMap((g) => (g.dice?.[s] ?? []).map((d) => `+${d} ${g.name}`)))
+  const cell = (what: string, x: string, why: string) => { const [lo, hi] = range(x); return <li key={what}><h3>{what}</h3><button aria-label={`Tirar ${what}: ${x}`} onClick={() => void roll(what, x)}>{x}</button><b>{lo === hi ? `Siempre ${lo}` : `De ${lo} a ${hi}`}</b><small>{why}</small></li> }
+  const shields = on.filter((g) => g.kind !== 'arma'), reduce = on.reduce((n, g) => n + (g.reduce ?? 0), 0)
+  return <section className="final"><div className="row between"><h2>Dados finales</h2><span className="muted">Estadística, bonos y todo lo que lleva puesto. Toca un dado para tirarlo.</span></div>
+    <ul>{STATS.map((s) => cell(s, die(base[s], v.bonus[s], v.dice[s]), from(s).join(', ') || 'Solo la base'))}</ul>
+    {on.length > 0 && <ul className="fight-dice">{on.filter((g) => g.kind === 'arma' && g.stats?.length).map((g) => <Fragment key={g.id}>{cell(`Atacar con ${g.name}`, rollOf(g, base, v.bonus, v.dice), `${g.stats!.join(' + mitad de ')}. Daño ${damageOf(g, dances(v))}${g.attack ? `, ${sign(g.attack)} al atacar` : ''}`)}</Fragment>)}
+      {cell('Defender', defenseOf(on, base, v.bonus, v.dice), [shields.map((g) => g.name).join(', ') || 'Sin armadura ni escudo', reduce && `Además resta ${reduce} al daño recibido`].filter(Boolean).join('. '))}</ul>}</section>
 }

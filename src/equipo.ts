@@ -84,6 +84,17 @@ export function rollOf(g: Gear, base: Record<string, number>, bonus: Record<stri
   const flat = (bonus[a] ?? 0) + (g.kind === 'arma' ? x.attack! : x.defense!)
   return [`1d${base[a]}`, flat ? `${flat}` : '', dice[a], b ? `1d${Math.max(1, Math.floor(base[b] / 2))}` : ''].filter(Boolean).join('+').replace(/\+-/g, '-')
 }
+/** La defensa con todo lo puesto a la vez, igual que la suma el combate. */
+export function defenseOf(gear: Gear[], base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>): string {
+  const on = gear.filter((g) => g.on && g.kind !== 'arma').map(seal), flat = (bonus[C] ?? 0) + on.reduce((n, g) => n + g.defense!, 0)
+  return [`1d${base[C]}`, flat ? `${flat}` : '', dice[C], ...on.map((g) => (g.stats![1] ? `1d${Math.max(1, Math.floor(base[g.stats![1]] / 2))}` : ''))].filter(Boolean).join('+').replace(/\+-/g, '-')
+}
+/** Lo mínimo y lo máximo que puede salir en «1d5+3+1d5». */
+export function range(expression: string): [number, number] {
+  let lo = 0, hi = 0
+  for (const [, s, n, , f] of expression.matchAll(/([+-]?)(\d+)(d(\d+))?/g)) { const k = s === '-' ? -1 : 1; lo += k * +n; hi += k * +n * (f ? +f : 1) }
+  return [lo, hi]
+}
 export const damageOf = (g: Gear, dances: boolean) => (dances && g.dance) || g.damage
 
 /** ¿Sirve ese mineral para esa pieza? El texto es el del documento: «Armas de carisma», «Escudos pesados»… */

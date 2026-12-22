@@ -14,6 +14,7 @@ Después, cada cambio en `main` se publica solo.
 - **Creador:** sigue la ficha de Arkenadia en seis pasos (identidad, raza, clase, genética, historia y ficha). Suma los bonos solo y avisa si algo no cuadra con las reglas.
 - **Hoja:** estadísticas que se tiran al pulsarlas, camino de clases por nivel y genética. **Preparar para Discord** la escribe con el formato del servidor.
 - **Equipo:** armas, armaduras, escudos y joyería. Se pega la ficha de Discord (una o varias, con su imagen) y se rellena sola, o se crea con el asistente, que ofrece los tipos y minerales de los documentos. Suma sus bonos, dados y vida, se tira con un toque, llega al combate y se copia de vuelta con la misma plantilla.
+- **Dados finales:** arriba en la hoja, la tirada completa de cada estadística, de cada arma y de la defensa con todo lo puesto, de dónde sale cada parte y entre qué valores cae.
 - **Obtenido:** objetos, escaramuzas, magias y réquiems, elegidos del catálogo que sale de los documentos o escritos a mano. Lo que lleva puesto suma sus bonos.
 - **Trabajos:** selector con los oficios de los documentos y sus tiers. Un oficio nuevo con el formato de Artesano aparece solo al importar su documento.
 - **Del lore:** los personajes que salen de los documentos quedan aparte y solo muestran lo que allí se cuenta.

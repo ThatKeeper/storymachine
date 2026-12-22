@@ -11,7 +11,7 @@ import { Confirm, Dialog, Empty, go, Load, Meter, Num, Page, Pick, Saved, STATS,
 import { Board } from './Board'
 import { Source } from './Canon'
 import { Skills, useGenes, useRaces } from './Codex'
-import { Worn } from './Gear'
+import { FinalDice, Worn } from './Gear'
 import { JobPicker } from './Jobs'
 import { Obtained } from './Obtained'
 import { canonOpts, Knows, Memories, Profile, Relations } from './World'
@@ -193,6 +193,7 @@ function Sheet({ row, v, name, profile }: { row: Row; v: Row; name: string; prof
   const levels = Array.from({ length: Math.max(draft.level, ...v.owned.map((t: Row) => t.level)) + 1 }, (_, i) => i)
   return <><div className="row between sheet-top"><div className="points"><span>{spent <= points ? <><b>{points - spent}</b> {points - spent === 1 ? 'punto' : 'puntos'} por repartir</> : <><b className="warn">{spent - points}</b> puntos de más</>}</span>{points > 0 && <Meter value={spent} max={points} label={`${spent} de ${points} puntos repartidos`} />}</div><Saved s={state} /></div>
     {v.warnings.length > 0 && <ul className="warnings">{v.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul>}
+    <FinalDice draft={draft} v={{ ...v, bonus }} name={name} />
     <ul className="attrs">{STATS.map((s) => { const parts = [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética'], [v.item_bonus[s], 'objetos'], [v.gear_bonus[s], 'equipo']].filter(([n]) => n); return <li key={s}><h3>{s}</h3><button className="die" disabled={draft.stats_json[s] < 1} onClick={() => void roll(s)} aria-label={`Tirar ${die(draft.stats_json[s], bonus[s], v.dice[s])} de ${s}`}><b key={draft.stats_json[s]}>1d{draft.stats_json[s]}</b>{(bonus[s] !== 0 || v.dice[s]) && <span key={`${bonus[s]}${v.dice[s]}`} className={v.dice[s] ? 'plus-die' : undefined}>{bonus[s] !== 0 && sign(bonus[s])}{v.dice[s] && `+${v.dice[s]}`}</span>}</button>
       <div className="step"><button aria-label={`Quitar un punto de ${s}`} disabled={draft.stats_json[s] <= 1} onClick={() => put('stats_json', s, draft.stats_json[s] - 1)}>−</button><input type="number" aria-label={`${s} base`} min={1} value={draft.stats_json[s]} onChange={(e) => put('stats_json', s, e.target.valueAsNumber)} /><button aria-label={`Añadir un punto a ${s}`} onClick={() => put('stats_json', s, draft.stats_json[s] + 1)}>+</button></div>
       <small>{parts.map(([n, t]) => `${sign(n)} ${t}`).join(', ') || 'Sin bonos'}</small><label className="other">Otros<input type="number" aria-label={`${s}, otros bonos`} value={draft.bonuses_json[s] ?? 0} onChange={(e) => put('bonuses_json', s, e.target.valueAsNumber)} /></label></li> })}</ul>

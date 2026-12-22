@@ -53,6 +53,9 @@ test('pega una ficha de Discord, la equipa y forja una armadura', async ({ page 
   await expect(page.locator('.tab-body .saved').first()).toHaveText('Guardado'); await page.goto(url); await page.reload()
   await expect(page.locator('.attrs li', { hasText: 'Carisma' }).locator('.die')).toHaveText('1d5+3+1d5'); await expect(page.locator('.hero-level')).toContainText('55 de vida')
   await expect(page.locator('.worn-list li')).toHaveCount(2)
+  const final = (n: string) => page.locator('.final li').filter({ has: page.getByRole('heading', { name: n, exact: true }) })
+  await expect(final('Carisma')).toContainText('1d5+3+1d5De 5 a 13+3 Ocarina del Bosque, +1d5 Ocarina del Bosque'); await expect(final('Fuerza')).toContainText('1d5De 1 a 5Solo la base')
+  await expect(final('Atacar con Ocarina del Bosque')).toContainText('Daño Normal'); await expect(final('Defender')).toContainText('1d5+4+1d2De 6 a 11Coraza de Humbra. Además resta 5 al daño recibido')
 
   await page.goto('/#/combate'); await page.getByLabel('Nombre del encuentro').fill('Claro'); await page.getByRole('button', { name: 'Preparar encuentro' }).click()
   for (const side of ['A', 'B']) { await page.getByRole('button', { name: 'Añadir combatiente' }).click(); await d.getByLabel('Personaje').selectOption({ label: 'Lira' }); await d.getByLabel('Bando').first().selectOption(side); await d.getByRole('button', { name: 'Añadir', exact: true }).click() }
