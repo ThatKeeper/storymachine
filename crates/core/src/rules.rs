@@ -202,14 +202,14 @@ fn tidy(terms: impl IntoIterator<Item = String>) -> String {
 pub fn arms(v: &Value) -> (Vec<Value>, String, String, i64) {
     let on: Vec<&Value> = v["sheet"]["gear_json"].as_array().into_iter().flatten().filter(|i| i["on"] == true).collect();
     let dances = v["owned"].as_array().into_iter().flatten().any(|t| t["name"].as_str().is_some_and(|x| x.to_lowercase() == "armamento danzante"));
-    let half = |i: &Value| i["stats"][1].as_str().map(|s| format!("1d{}", (n(&v["sheet"]["stats_json"], s) / 2).max(1)));
+    let half = |i: &Value| -> Vec<String> { i["stats"].as_array().into_iter().flatten().skip(1).filter_map(Value::as_str).map(|s| format!("1d{}", (n(&v["sheet"]["stats_json"], s) / 2).max(1))).collect() };
     let own = |i: &Value, k: &str| -> Vec<String> { i[format!("{k}_dice")].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(String::from)).chain([n(i, k).to_string()]).collect() };
     let weapon = |i: &Value| i["kind"] == "arma";
     let weapons = on.iter().filter(|i| weapon(i)).map(|i| json!({"name": i["name"], "stat": i["stats"][0], "extra": tidy(half(i).into_iter().chain(own(i, "attack"))),
         "damage": if dances { i["dance"].as_str().or(i["damage"].as_str()) } else { i["damage"].as_str() }})).collect();
     let attack = tidy(on.iter().filter(|i| !weapon(i)).flat_map(|i| own(i, "attack")));
     let extra = v["dice"]["Constitución"].as_str().unwrap_or("").to_string();
-    let defense = tidy(on.iter().flat_map(|i| half(i).filter(|_| !weapon(i)).into_iter().chain(own(i, "defense"))).chain([extra]));
+    let defense = tidy(on.iter().flat_map(|i| if weapon(i) { vec![] } else { half(i) }.into_iter().chain(own(i, "defense"))).chain([extra]));
     (weapons, attack, defense, on.iter().map(|i| n(i, "reduce")).sum())
 }
 pub fn new_sheet(op: &Op, character: &str) -> Res<String> {

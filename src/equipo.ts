@@ -8,7 +8,9 @@ export type Kind = 'arma' | 'armadura' | 'escudo' | 'joyeria'
 export type Mineral = { name: string; text: string }
 export type Gear = {
   id: string; kind: Kind; type: string; name: string; sub: string; text: string; from: string; link: string
-  quality: string; stat: string; ups: number; minerals: Mineral[]; on: boolean
+  quality: string; stat: string
+  /** Segunda estadística elegida a mano: suma la mitad. Vacía es ninguna; sin definir, la de su tipo. */
+  second?: string; ups: number; minerals: Mineral[]; on: boolean
   /** Lo que se deduce de lo anterior y usa el núcleo. */
   stats?: string[]; damage?: string; dance?: string; bonuses?: Record<string, number>; dice?: Record<string, string[]>; life?: number; attack?: number; defense?: number; attack_dice?: string[]; defense_dice?: string[]; reduce?: number
 }
@@ -43,23 +45,41 @@ export const KIND: Record<Kind, string> = { arma: 'Arma', armadura: 'Armadura', 
 export const QUALITY = ['Común', 'Raro', 'Épico', 'Legendario', 'Mítico']
 export const typeOf = (g: Gear) => TYPES.find((t) => t.id === g.type)
 export const typeName = (t: Type) => `${t.name}${t.kind === 'arma' ? ` (${t.stats.join(' + ')}, ${t.hands === 2 ? 'dos manos' : 'una mano'})` : ''}`
+/** «+1/2 de Fuerza», «mitad de Destreza»: la segunda estadística escrita en la ficha. */
+const written = (text: string) => { const m = /(?:1\/2|½|mitad)\s*(?:a |de |del )?(?:la )?\(?(\p{L}+)/iu.exec(text); return m ? statOf(m[1]) : undefined }
+export const secondOf = (g: Gear) => (g.kind === 'joyeria' || g.kind === 'escudo' ? '' : g.second ?? typeOf(g)?.stats[1] ?? written(g.sub) ?? '')
+export const handsOf = (g: Gear) => (g.kind === 'arma' && secondOf(g) ? 2 : typeOf(g)?.hands ?? 0)
+/** Cambia la segunda estadística; si los documentos tienen un tipo con esa pareja, pasa a serlo. */
+export function withSecond(g: Gear, second: string): Gear {
+  const t = typeOf(g), to = t && TYPES.find((x) => x.kind === g.kind && x.stats[0] === t.stats[0] && (x.stats[1] ?? '') === second && (x.id === 'musical') === (g.type === 'musical'))
+  return to ? { ...g, type: to.id, second: undefined, ...(second ? {} : { second: '' }) } : { ...g, second }
+}
 /** Ranuras de mineral: las de su tipo y una más al llegar a +5 en el Yunque Arcano. */
-export const slotsOf = (g: Gear) => (typeOf(g)?.slots ?? 2) + (g.ups >= 5 ? 1 : 0)
+export const slotsOf = (g: Gear) => ((handsOf(g) === 2 && 3) || (typeOf(g)?.slots ?? 2)) + (g.ups >= 5 ? 1 : 0)
 export const plusOf = (g: Gear) => QUALITY.indexOf(g.quality) + 1 + g.ups
 export const blankGear = (kind: Kind = 'arma', type = ''): Gear => ({ id: crypto.randomUUID(), kind, type, name: '', sub: '', text: '', from: '', link: '', quality: 'Común', stat: TYPES.find((t) => t.id === type)?.stats[0] ?? '', ups: 0, minerals: [], on: false })
 
 const statOf = (s: string) => { const f = fold(s).trim(); return STATS.find((x) => fold(x) === f || (f.length >= 3 && fold(x).startsWith(f.replace(/\.$/, '')))) }
-type Sum = { bonuses: Record<string, number>; dice: Record<string, string[]>; life: number; attack: number; defense: number; attack_dice: string[]; defense_dice: string[]; reduce: number }
-const none = (): Sum => ({ bonuses: {}, dice: {}, life: 0, attack: 0, defense: 0, attack_dice: [], defense_dice: [], reduce: 0 })
+type Sum = { bonuses: Record<string, number>; dice: Record<string, string[]>; life: number; attack: number; defense: number; attack_dice: string[]; defense_dice: string[]; reduce: number; halves: string[] }
+const none = (): Sum => ({ bonuses: {}, dice: {}, life: 0, attack: 0, defense: 0, attack_dice: [], defense_dice: [], reduce: 0, halves: [] })
 const FILL = /^(?:y|a|al|en|de|del|la|las|el|los|su|sus|tu|tus|todas?|todos?|tiradas?|adicional(?:es)?|extra|estadisticas?|bono|puntos?)$/, HIT = /^(?:armas?|ataques?|dano|golpes?)$/, GUARD = /^(?:defensas?|armaduras?|escudos?)$/
 /** Suma solo lo que siempre se aplica. Un efecto con condiciones («al sanar…») se lee, no se calcula. */
 export function effect(text: string, s: Sum, kind: Kind): boolean {
   let all = true
-  for (const raw of fold(text).replace(/\.\s*$/, '').split(/ y (?=\+|aumenta|suma)|,\s*(?=\+)/)) {
+  const lines = fold(text).replace(/½/g, '1/2').replace(/\((?:fijos?|pasiva|permanente|siempre)\)/g, '').split(/\.(?:\s+|$)|\n|;/).map((x) => x.trim()).filter(Boolean)
+  // «Solo funciona 1 vez por turno» condiciona todo lo anterior.
+  if (lines.some((l) => /^(?:solo|maximo|\d+ vez|una vez)/.test(l))) return false
+  for (const line of lines) {
+    if (/^no funciona con efectos de estado/.test(line)) continue
+    if (/^(?:si|al|a la|de dia|de noche|cuando|mientras|tras|por cada|contra|durante|en|con)\b/.test(line)) { all = false; continue }
+    for (const raw of line.split(/ y (?=\+|aumenta|suma)|,\s*(?=\+)/)) {
     const p = raw.trim().replace(/^(?:permite sumar|suma|otorga|da|gana)\s+(?:un\s+)?/, '')
-    const life = /^(?:aumenta la )?vida maxima en \+?(\d+)(?: puntos)?$/.exec(p.replace(/^\+(\d+) (?:a|de) (?:la )?vida(?: maxima)?$/, 'vida maxima en +$1')), cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano total recibido/.exec(p)
+    const v = p.replace(/\s+en (?:las? )?(?:armaduras?|escudos?|joyas?|joyeria)$/, '')
+    const life = /^\+?\s*(\d+)\s*(?:puntos? )?(?:(?:a|de|en) )?(?:la |los |tu )?(?:puntos? de )?(?:vida|hp|ps|pv|salud)(?: (?:maxima|maximo|max|extra|adicional(?:es)?|total))?$/.exec(v) ?? /^(?:aumenta (?:en )?(?:la |tu )?)?(?:vida|hp|ps|pv|salud)(?: (?:maxima|maximo|max|total))?\s*:?\s*(?:en )?\+?\s*(\d+)(?: puntos)?$/.exec(v) ?? /^aumenta en \+?(\d+)(?: puntos)? (?:la |tu )?(?:vida|hp|ps|salud)(?: maxima)?$/.exec(v)
+    const cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano total recibido/.exec(p), mid = /^\+?\s*(?:1d)?\s*\(?\s*(?:1\/2|(?:la )?mitad)\s*(?:a |de |del |en )?(?:la |su |tu )?(\p{L}+)\s*\)?$/u.exec(p), midStat = mid && statOf(mid[1])
     if (life) { s.life += +life[1]; continue }
     if (cut) { s.reduce += +cut[1]; continue }
+    if (midStat && kind !== 'joyeria') { s.halves.push(midStat); continue }
     const m = /^\+?\s*(\d+)(d\d+)?(?:\s+(.*))?$/.exec(p), words = (m?.[3] ?? '').split(/[\s/,]+/).filter((x) => x && !FILL.test(x)), stats = words.map(statOf)
     // «+1d5» a secas es de la propia pieza: ataque en un arma, defensa en una armadura o un escudo.
     const own = !words.length, hit = own ? kind === 'arma' : words.some((x) => HIT.test(x)), guard = own ? kind === 'armadura' || kind === 'escudo' : words.some((x) => GUARD.test(x))
@@ -69,6 +89,7 @@ export function effect(text: string, s: Sum, kind: Kind): boolean {
       if (hit) { if (m[2]) s.attack_dice.push(m[1] + m[2]); else s.attack += +m[1] }
       if (guard) { if (m[2]) s.defense_dice.push(m[1] + m[2]); else s.defense += +m[1] }
     } else all = false
+    }
   }
   return all
 }
@@ -79,14 +100,17 @@ export function seal(g: Gear): Gear {
   const minerals = g.minerals.filter((m) => m.name.trim() || m.text.trim())
   for (const m of minerals) effect(m.text, s, g.kind)
   const f = fold(`${g.sub} ${g.text}`), dance = t?.id !== 'musical' ? undefined : /(aer|cor)\w*fono/.test(f) ? 'Cortante' : /(membran|idi)\w*fono/.test(f) ? 'Contundente' : undefined
-  return { ...g, minerals, name: g.name.trim(), stats: t?.stats ?? [], damage: t?.damage, dance, ...s }
+  const { halves, ...sum } = s, main = t?.stats[0]
+  return { ...g, minerals, name: g.name.trim(), stats: main ? [main, ...new Set([secondOf(g), ...halves].filter(Boolean))] : [], damage: t?.damage, dance, ...sum }
 }
 /** «+3 Carisma, +1d5 Carisma, +10 de vida» */
 export function adds(g: Gear): string[] {
   const x = seal(g)
-  return [...Object.entries(x.bonuses!).filter(([, n]) => n).map(([s, n]) => `+${n} ${s}`), ...Object.entries(x.dice!).flatMap(([s, d]) => d.map((y) => `+${y} ${s}`)), ...(x.life ? [`+${x.life} de vida`] : []), ...[[x.attack, x.attack_dice, 'al atacar'], [x.defense, x.defense_dice, 'al defender']].flatMap(([n, d, t]) => { const y = tidy([...(d as string[]), n].join('+')); return y ? [`+${y.replace(/^\+/, '')} ${t}`] : [] }), ...(x.reduce ? [`−${x.reduce} al daño recibido`] : [])]
+  return [...x.stats!.slice(1).map((y) => `+½ ${y}`), ...Object.entries(x.bonuses!).filter(([, n]) => n).map(([s, n]) => `+${n} ${s}`), ...Object.entries(x.dice!).flatMap(([s, d]) => d.map((y) => `+${y} ${s}`)), ...(x.life ? [`+${x.life} de vida`] : []), ...[[x.attack, x.attack_dice, 'al atacar'], [x.defense, x.defense_dice, 'al defender']].flatMap(([n, d, t]) => { const y = tidy([...(d as string[]), n].join('+')); return y ? [`+${y.replace(/^\+/, '')} ${t}`] : [] }), ...(x.reduce ? [`−${x.reduce} al daño recibido`] : [])]
 }
-const half = (g: Gear, base: Record<string, number>) => (g.stats?.[1] ? `1d${Math.max(1, Math.floor(base[g.stats[1]] / 2))}` : '')
+/** La mitad de cada estadística secundaria, como dado. */
+export const halves = (g: Gear, base: Record<string, number>): [string, string][] => (g.stats ?? []).slice(1).map((s) => [s, `1d${Math.max(1, Math.floor(base[s] / 2))}`])
+const half = (g: Gear, base: Record<string, number>) => halves(g, base).map(([, d]) => d).join('+')
 const join = (l: (string | number | undefined)[]) => tidy(l.filter(Boolean).join('+').replace(/\+-/g, '-'))
 /** La tirada del arma o de la defensa: dado principal, sus bonos y dados, y la mitad de la segunda estadística.
     Un arma suma además lo que otras piezas puestas dan al atacar. */
@@ -124,6 +148,7 @@ export const mineralsFor = (g: Gear, things: Thing[]): Mineral[] => { const t = 
 export function pieceNotes(g: Gear, things: Thing[]): string[] {
   const t = typeOf(g), out: string[] = [], n = slotsOf(g), names = g.minerals.map((m) => fold(m.name)).filter(Boolean), can = mineralsFor(g, things), who = g.name || 'La pieza'
   if (!t) return [`${who}: falta elegir el tipo para calcular su tirada.`]
+  if (/dos manos|a 2 manos/.test(fold(g.sub)) && !secondOf(g) && g.second === undefined && t.hands !== 2) out.push(`${who} es a dos manos: elige su segunda estadística, que suma la mitad.`)
   if (!g.stat) out.push(`${who}: elige a qué estadística suma su calidad.`)
   if (names.length > n) out.push(`${who} lleva ${names.length} minerales y tiene ${n} ranuras.`)
   if (new Set(names).size < names.length) out.push(`${who} repite un mineral, y no se puede.`)
@@ -135,7 +160,7 @@ export function pieceNotes(g: Gear, things: Thing[]): string[] {
 /** Lo que se puede llevar a la vez. */
 export function wornNotes(gear: Gear[]): string[] {
   const on = gear.filter((g) => g.on), of = (k: Kind) => on.filter((g) => g.kind === k), out: string[] = []
-  const arms = of('arma'), two = arms.filter((g) => typeOf(g)?.hands === 2), big = on.filter((g) => g.type === 'escudo-grande'), small = on.filter((g) => g.type === 'escudo')
+  const arms = of('arma'), two = arms.filter((g) => handsOf(g) === 2), big = on.filter((g) => g.type === 'escudo-grande'), small = on.filter((g) => g.type === 'escudo')
   if (two.length && arms.length > 1) out.push(`${two[0].name} es a dos manos: no puede llevar otra arma.`)
   else if (arms.length > 2) out.push(`Lleva ${arms.length} armas y el máximo son 2.`)
   if (big.length && (arms.length > 1 || two.length)) out.push('Con un escudo grande no puede llevar una segunda arma ni una a dos manos.')
@@ -154,9 +179,10 @@ const deco = (l: string) => /^[\s╔╗╚╝═≪≫•❈▰▱│║─╭�
 const hole = (s: string) => (/^\[?(texto|mineral|efecto|rareza|nombre)\]?$/i.test(s) ? '' : s)
 
 function guess(sub: string, stat?: string): Type | undefined {
-  const f = fold(sub), named = STATS.filter((s) => new RegExp(`\\b${fold(s).slice(0, 4)}`).test(f) || (s === C && /\bcons?\b/.test(f)))
+  const f = fold(sub), said = (f.match(/\p{L}+/gu) ?? []).filter((x) => x !== 'con' || /(?:^|[+/(,])\s*con\s*(?:$|[+/),])/.test(f)).map(statOf).filter((x) => !!x), named = [...new Set(said)] as string[]
   const pair = (l: Type[]) => l.find((t) => named.length > 1 && t.stats.length === named.length && t.stats.every((s) => named.includes(s)))
-  if (/armadura/.test(f)) return /pesada/.test(f) ? TYPES.find((t) => t.id === (named.includes(K) ? 'pesada-car' : 'pesada-fue')) : pair(TYPES.filter((t) => t.kind === 'armadura')) ?? TYPES.find((t) => t.id === 'ligera')
+  // Con Constitución no se ataca: si va primero, es una armadura.
+  if (/armadura|\bpeto|coraza/.test(f) || (named[0] === C && !/arma|escudo/.test(f))) return /pesad/.test(f) ? TYPES.find((t) => t.id === (named.includes(K) ? 'pesada-car' : 'pesada-fue')) : pair(TYPES.filter((t) => t.kind === 'armadura')) ?? TYPES.find((t) => t.id === 'ligera')
   if (/escudo/.test(f)) return TYPES.find((t) => t.id === (/grande|pesad/.test(f) ? 'escudo-grande' : 'escudo'))
   const arms = TYPES.filter((t) => t.kind === 'arma')
   return pair(arms) ?? TYPES.find((t) => t.words.test(f)) ?? arms.find((t) => named.length === 1 && t.stats.length === 1 && t.stats[0] === named[0] && t.id !== 'musical') ?? (stat && /arma|espada/.test(f) ? arms.find((t) => t.stats.length === 1 && t.stats[0] === stat && t.id !== 'musical') : undefined)
@@ -190,12 +216,14 @@ export function readGear(paste: string, things: Thing[]): Gear[] {
     }
     g.text = body.join('\n')
     if (!g.name && !g.sub && !quality && !g.minerals.length) return null
-    const q = ['comun', 'rar', 'epic', 'legendari', 'mitic'].findIndex((x) => fold(quality).includes(x)), plus = +(/\+\s*(\d+)(?!\d*d)/.exec(quality)?.[1] ?? 0), stat = /\+\s*\d+\s*(?:a|al|en|de)?\s*(?:la\s+)?(\p{L}+)/u.exec(quality)
+    const q = ['comun', 'rar', 'epic', 'legendari', 'mitic'].findIndex((x) => fold(quality).includes(x)), plus = +(/\+\s*(\d+)(?![\d/]*[d/])/.exec(quality)?.[1] ?? 0), stat = /\+\s*\d+\s*(?:a|al|en|de)?\s*(?:la\s+)?(\p{L}+)/u.exec(quality)
     const named = stat && statOf(stat[1]), t = guess(g.sub, named || undefined) ?? guess(g.name, named || undefined)
     g.quality = QUALITY[q >= 0 ? q : Math.min(5, Math.max(1, plus)) - 1]
     if (plus > QUALITY.indexOf(g.quality) + 1 && !g.ups) g.ups = Math.min(5, plus - QUALITY.indexOf(g.quality) - 1)
     if (t) { g.type = t.id; g.kind = t.kind }
     g.stat = named || t?.stats[0] || ''
+    const half = written(`${g.sub} ${quality}`)
+    if (half && g.kind !== 'joyeria' && t && t.stats[1] !== half && t.stats[0] !== half) Object.assign(g, withSecond(g, half))
     // Si la ficha nombra un mineral sin decir qué hace, se toma del documento.
     const can = mineralsFor(g, things)
     g.minerals = g.minerals.map((m) => (m.text ? m : { ...m, text: can.find((x) => fold(x.name) === fold(m.name))?.text ?? '' }))

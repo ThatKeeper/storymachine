@@ -46,6 +46,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - «+1d5» sin estadística, en un arma suma al atacar con ella; en una armadura o un escudo, al defender.
 - El dado de una pasiva acompaña a la estadística principal de la tirada, no a la segunda de un arma a dos manos.
 - Dominio Arcano (Arconte T4) cuenta los puntos base de Arcano.
+- La segunda estadística la pone el tipo, el texto («+1/2 de Fuerza») o el autor con el selector; esto último manda.
 - La mitad de la segunda estadística se calcula sobre su base y se redondea hacia abajo, con mínimo 1.
 - Las mejoras del yunque suman a la misma estadística que la calidad. Al llegar a +5 se abre una ranura de mineral más.
 - La reducción de 5 de las armaduras pesadas se resta al final, después de defensa y crítico. Un instrumento cambia su daño solo si el personaje tiene Armamento Danzante.
