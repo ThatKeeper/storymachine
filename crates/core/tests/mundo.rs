@@ -255,13 +255,41 @@ fn combate_completo_y_deshacer() {
 #[test]
 fn laboratorio_reproducible() {
     let t = T::new();
-    let a = json!({"a": {"fighter": fighter("A", "A", 25), "stat": "Fuerza", "damage": "Normal"}, "b": {"fighter": fighter("B", "B", 25), "stat": "Fuerza", "damage": "Normal"}, "runs": 1500, "seed": "42"});
-    let x = t.ok("lab.duel", a.clone());
-    assert_eq!(x, t.ok("lab.duel", a));
-    let w = x["wins_a"].as_f64().unwrap() / 1500.0;
-    assert!((0.44..0.56).contains(&w), "{x}");
-    assert_eq!(x["wins_a"].as_i64().unwrap() + x["wins_b"].as_i64().unwrap() + x["unfinished"].as_i64().unwrap(), 1500);
-    eprintln!("{x}");
+    let one = |n: &str, side: &str, extra: Value| { let mut m = json!({"fighter": fighter(n, side, 25), "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": n}); for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); } m };
+    let go = |m: Vec<Value>, runs: usize| t.ok("lab.battle", json!({"members": m, "runs": runs, "seed": "42"}));
+    let wins = |x: &Value| x["wins"][0].as_f64().unwrap() / x["runs"].as_f64().unwrap();
+    // La misma semilla da el mismo resultado y dos iguales quedan igualados.
+    let even = go(vec![one("A", "A", json!({})), one("B", "B", json!({}))], 600);
+    assert_eq!(even, go(vec![one("A", "A", json!({})), one("B", "B", json!({}))], 600));
+    assert!((0.42..0.58).contains(&wins(&even)), "{}", wins(&even));
+    assert_eq!(even["wins"].as_array().unwrap().iter().map(|x| x.as_i64().unwrap()).sum::<i64>(), 600);
+    // Contra más enemigos se gana menos, y dos contra dos vuelve a igualarse.
+    let versus = |a: usize, b: usize| wins(&go((0..a).map(|_| one("A", "A", json!({}))).chain((0..b).map(|_| one("B", "B", json!({})))).collect(), 300));
+    assert!(versus(1, 2) < 0.15); assert!((0.38..0.62).contains(&versus(2, 2))); assert!(versus(2, 3) < 0.35);
+    // Autocacería: el 1d2 reparte los ataques a medias; en normal no se tira y solo usa el que más rinde.
+    let mut beast = one("Bestia", "B", json!({"auto": true, "ataques": [{"name": "Fuerza", "stat": "Fuerza"}, {"name": "Arcano", "stat": "Arcano"}]}));
+    beast["fighter"]["stats"]["Arcano"] = json!(5);
+    let x = go(vec![one("A", "A", json!({})), beast.clone()], 300);
+    let r = &x["members"][1]["rolls"];
+    let share = r[0].as_f64().unwrap() / (r[0].as_f64().unwrap() + r[1].as_f64().unwrap());
+    assert!((0.45..0.55).contains(&share), "{share}");
+    assert!(x["sample"]["log"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("ataque de Arcano")));
+    beast["auto"] = json!(false);
+    let y = go(vec![one("A", "A", json!({})), beast.clone()], 300);
+    assert_eq!(y["members"][1]["rolls"], json!([0, 0]));
+    assert!(!y["sample"]["log"].to_string().contains("con Arcano")); assert!(wins(&y) < wins(&x));
+    // Una habilidad se usa, respeta su recarga y mejora el resultado; varios dados cuentan en la criatura.
+    let strong = json!({"habilidades": [{"name": "Doble tajo", "hueco": "regular", "cd": 4, "golpes": 2, "objetivos": 1}]});
+    let z = go(vec![one("A", "A", strong), one("B", "B", json!({}))], 400);
+    assert!(wins(&z) > wins(&even) + 0.1); let used = z["members"][0]["used"].as_array().unwrap().iter().find(|u| u[0] == "Doble tajo").unwrap()[1].as_f64().unwrap();
+    assert!(used >= 1.0 && used <= z["rounds"]["p90"].as_f64().unwrap() / 4.0 + 1.0, "{used}");
+    beast["fighter"]["count"] = json!({"Fuerza": 3});
+    assert!(wins(&go(vec![one("A", "A", json!({})), beast], 200)) < 0.1);
+    // Una mejora que se cura con vida llena no se malgasta.
+    let healer = json!({"habilidades": [{"name": "Trago", "hueco": "menor", "cd": 3, "cura": "2d10"}]});
+    let h = go(vec![one("A", "A", healer), one("B", "B", json!({}))], 200);
+    assert!(h["members"][0]["healed"].as_f64().unwrap() > 5.0); assert!(wins(&h) > wins(&even));
+    for bad in [vec![one("A", "A", json!({}))], (0..17).map(|k| one("A", if k > 8 { "B" } else { "A" }, json!({}))).collect(), vec![one("A", "A", json!({"ataques": []})), one("B", "B", json!({}))]] { t.no("lab.battle", json!({"members": bad})); }
 }
 
 #[test]
@@ -459,7 +487,7 @@ fn en_combate_los_bonos_fijos_se_suman_aparte_del_dado() {
     let max = |a: Value, d: Value, kind: &str| {
         let mut c = Combat::new(9);
         c.add(f("a", "A", a)).unwrap(); c.add(f("b", "B", d)).unwrap();
-        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true };
+        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true, ..Default::default() };
         (0..400).map(|_| c.attack(0, 1, &atk, &r).unwrap()).max().unwrap()
     };
     // Sin defensa ni crítico el tope es 5 + 3; el dado nunca pasa a 1d8 con crítico propio.
@@ -468,7 +496,7 @@ fn en_combate_los_bonos_fijos_se_suman_aparte_del_dado() {
     let hits = |kind: &str| {
         let mut c = Combat::new(9);
         c.add(f("a", "A", json!({"Fuerza": 3}))).unwrap(); c.add(f("b", "B", json!({"Constitución": 90}))).unwrap();
-        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true };
+        let atk = Attack { stat: "Fuerza", kind, extra: "", mode: "normal", reaction: "", weak_stat: None, force: true, ..Default::default() };
         (0..1000).filter(|_| c.attack(0, 1, &atk, &r).unwrap() > 0).count()
     };
     assert!((140..260).contains(&hits("Normal")), "{}", hits("Normal"));

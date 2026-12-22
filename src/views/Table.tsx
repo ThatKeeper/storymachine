@@ -97,23 +97,3 @@ export function Dice() {
     <h2>Historial</h2>{!rolls.length ? <p className="muted">Todavía no has tirado.</p> : <table className="plain"><tbody>{rolls.slice(-40).reverse().map((r) => <tr key={r.id}><td><b>{r.total}</b></td><td>{r.expression}</td><td>{r.label}</td><td>{show(r)}</td><td>{verdict(r)}</td></tr>)}</tbody></table>}
   </Page>
 }
-
-export function Lab() {
-  const rules = useData('rules.get').data
-  const mk = (n: string) => ({ fighter: { ...blank(), name: n, stats: Object.fromEntries(STATS.map((s) => [s, 25])), hp: 125, hp_max: 125 }, stat: 'Fuerza', damage: 'Normal' })
-  const [a, setA] = useState<Row>(mk('Combatiente A')), [b, setB] = useState<Row>(mk('Combatiente B'))
-  const [runs, setRuns] = useState(2000)
-  const [busy, setBusy] = useState(false)
-  const [r, setR] = useState<Row>()
-  const go2 = async () => { setBusy(true); const x = await act('lab.duel', { a, b, runs }); setBusy(false); if (x) setR(x) }
-  const num = (x: number) => x.toLocaleString('es', { maximumFractionDigits: 1 })
-  const max = r ? Math.max(...r.histogram.map((h: number[]) => h[1])) : 1
-  const side = (v: Row, set: (r: Row) => void) => <section className="panel"><Text label="Nombre" value={v.fighter.name} onChange={(x) => set({ ...v, fighter: { ...v.fighter, name: x } })} /><FighterForm f={v.fighter} set={(f) => set({ ...v, fighter: f })} /><div className="cols"><Pick label="Ataca con" value={v.stat} options={STATS.filter((s) => s !== 'Constitución').map((s) => [s, s])} onChange={(x) => set({ ...v, stat: x })} /><Pick label="Tipo de daño" value={v.damage} options={types(rules)} onChange={(x) => set({ ...v, damage: x })} /></div></section>
-  return <Page title="Laboratorio" intro="Repite un duelo miles de veces con las reglas actuales. No cambia nada de tu mundo.">
-    <div className="cols">{side(a, setA)}{side(b, setB)}</div>
-    <div className="row end"><Num label="Combates" min={1} max={20000} value={runs} onChange={setRuns} /><button className="primary" disabled={busy} onClick={() => void go2()}>{busy ? 'Simulando…' : 'Simular'}</button></div>
-    {r && <section className="lab"><h2>{a.fighter.name} gana {Math.round((100 * r.wins_a) / r.runs)} % y {b.fighter.name} {Math.round((100 * r.wins_b) / r.runs)} %</h2><div className="balance" role="img" aria-label="Reparto de victorias"><i style={{ flex: r.wins_a }} /><i style={{ flex: r.wins_b }} /></div>
-      <p>La mitad de los combates terminan antes de la ronda <b>{r.rounds.median}</b>; ocho de cada diez, entre la {r.rounds.p10} y la {r.rounds.p90}. Cada ataque hace {num(r.damage_per_attack)} de daño de media y hacen falta {num(r.attacks_per_fight)} ataques por combate.</p>
-      <h3>Rondas que dura el combate</h3><div className="hist">{r.histogram.map(([k, v]: number[]) => <button key={k} type="button" className="bar" aria-label={`Desde la ronda ${k}: ${v} combates`}><em>{v} combates</em><div><i style={{ height: `${(100 * v) / max}%` }} /></div><span>{k}</span></button>)}</div><small className="muted">Semilla {r.seed}. Los combatientes solo atacan y defienden: sin movimiento, esquives ni habilidades de clase.{r.unfinished ? ` ${r.unfinished} combates no terminaron en 300 rondas.` : ''}</small></section>}
-  </Page>
-}

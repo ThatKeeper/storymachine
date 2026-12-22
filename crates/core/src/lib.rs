@@ -3,6 +3,7 @@ pub mod ai;
 pub mod backup;
 pub mod canon;
 pub mod combat;
+pub mod lab;
 pub mod dice;
 pub mod docs;
 pub mod rules;
@@ -232,13 +233,7 @@ impl App {
                 match s(a, "do")? {
                     "add" => st.add(serde_json::from_value(a["fighter"].clone())?)?,
                     "add_sheet" => {
-                        let v = rules::sheet(&c, s(a, "sheet_id")?)?;
-                        let e = store::must(&c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
-                        let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
-                        let (weapons, atk_extra, def_extra, reduce) = rules::arms(&v);
-                        st.add(combat::Fighter { weapons, atk_extra, def_extra, reduce, dice: serde_json::from_value(v["dice"].clone())?, name: e["name"].as_str().unwrap().into(), side: s(a, "side")?.into(), sheet_id: a["sheet_id"].as_str().map(String::from),
-                            stats: serde_json::from_value(v["sheet"]["stats_json"].clone())?, bonus: serde_json::from_value(v["bonus"].clone())?, hp: v["hp"].as_i64().unwrap(), hp_max: v["hp"].as_i64().unwrap(),
-                            absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() })?;
+                        st.add(sheet_fighter(&c, s(a, "sheet_id")?, s(a, "side")?)?.0)?;
                     }
                     "start" => st.start()?,
                     "act" => st.act(&a["args"], &r)?,
@@ -250,12 +245,14 @@ impl App {
                 op.commit()?;
                 store::must(&c, "encounters", id)?
             }
-            "lab.duel" => {
+            // Personajes listos para el laboratorio, con las habilidades que tienen en su hoja.
+            "lab.sheets" => a["ids"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| { let (f, v) = sheet_fighter(&c, id, "A")?; Ok(json!({"fighter": f, "owned": v["owned"], "sheet": v["sheet"]})) }).collect::<Res<Vec<_>>>()?.into(),
+            "lab.battle" => {
                 let r = rules::current(&c)?;
                 drop(c); // la simulación no bloquea la base de datos
-                let (x, y): (combat::Fighter, combat::Fighter) = (serde_json::from_value(a["a"]["fighter"].clone())?, serde_json::from_value(a["b"]["fighter"].clone())?);
+                let m: Vec<lab::Member> = serde_json::from_value(a["members"].clone())?;
                 let seed = a["seed"].as_str().and_then(|x| x.parse().ok()).unwrap_or_else(|| dice::Rng::from_entropy().0);
-                combat::duel(&x, &y, [s(&a["a"], "damage")?, s(&a["b"], "damage")?], [s(&a["a"], "stat")?, s(&a["b"], "stat")?], a["runs"].as_u64().unwrap_or(1000) as usize, seed, &r)?
+                lab::battle(&m, a["runs"].as_u64().unwrap_or(500) as usize, seed, &r)?
             }
             "discord.split" => json!(text::split_message(s(a, "text")?, 2000)),
             "discord.save" => discord_save(&mut c, a)?,
@@ -325,6 +322,17 @@ fn save_roll(c: &mut Connection, label: &str, expr: &str, seed: u64, res: Value)
     op.conn().execute("DELETE FROM audit WHERE op_id=?1", [&op.id])?;
     op.commit()?;
     store::must(c, "rolls", &id)
+}
+/// El combatiente que sale de una hoja: su dado, sus bonos, sus armas y lo que lleva puesto.
+fn sheet_fighter(c: &Connection, id: &str, side: &str) -> Res<(combat::Fighter, Value)> {
+    let v = rules::sheet(c, id)?;
+    let e = store::must(c, "entities", v["sheet"]["character_id"].as_str().unwrap())?;
+    let hunter = v["owned"].as_array().unwrap().iter().any(|t| t["class_name"] == "Cazador" && t["tier"] == 0);
+    let (weapons, atk_extra, def_extra, reduce) = rules::arms(&v);
+    let hp = v["hp"].as_i64().unwrap();
+    Ok((combat::Fighter { weapons, atk_extra, def_extra, reduce, dice: serde_json::from_value(v["dice"].clone())?, name: e["name"].as_str().unwrap().into(), side: side.into(), sheet_id: Some(id.into()),
+        stats: serde_json::from_value(v["sheet"]["stats_json"].clone())?, bonus: serde_json::from_value(v["bonus"].clone())?, hp, hp_max: hp,
+        absolute_stat: if hunter { "Destreza" } else { "Fuerza" }.into(), ..Default::default() }, v))
 }
 fn roll(c: &mut Connection, a: &Value) -> Res<Value> {
     let (st, bonus) = sheet_stats(c, a)?;

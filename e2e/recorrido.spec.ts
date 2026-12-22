@@ -111,7 +111,8 @@ test('crea una hoja y la lleva al combate', async () => {
 test('dados, laboratorio, reglas y búsqueda', async () => {
   await nav('Dados'); await btn('Tirar').click(); await expect(page.locator('.result output')).toHaveText(/^\d+$/)
   await btn('Superar desafío').click(); await expect(page.locator('.result strong')).toHaveText(/Éxito|Fallo/)
-  await nav('Laboratorio'); await page.getByLabel('Combates').fill('300'); await btn('Simular').click()
+  await nav('Laboratorio'); await btn('Escribir a mano').first().click(); await btn('Escribir a mano').last().click()
+  await page.getByLabel('Combates').fill('300'); await btn('Simular').click()
   await expect(page.locator('.lab')).toContainText('de media', { timeout: 40_000 })
   await nav('Reglas'); await page.getByLabel('Puntos por nivel').fill('7'); await btn('Guardar reglas').click()
   await expect(btn('Restaurar originales')).toBeVisible()

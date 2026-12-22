@@ -10,6 +10,19 @@ use std::collections::BTreeMap;
 pub struct Effect {
     pub nombre: String, pub turnos: i64, pub vida_pct: i64, pub stat_pct: i64, pub stat: Option<String>, pub defensa_pct: i64,
     pub sin_regular: bool, pub sin_menor: bool, pub sin_atacar: bool, pub sin_alejar: bool, pub sin_consumir: bool, pub sin_escapar: bool, pub ciego: bool,
+    // Lo que añaden las habilidades en el laboratorio. «1dx» repite el dado de la estadística que se tira.
+    /// Dados que suma o resta a los ataques (solo con `con`, solo contra `contra`) y a la defensa.
+    pub ataque: String, pub menos_ataque: String, pub con: String, pub contra: String, pub defensa: String, pub menos_defensa: String,
+    /// Porcentajes: daño que se deja de recibir, cambio del daño que hace y fracción del dado desde la que es crítico.
+    pub reduce_pct: i64, pub dano_pct: i64, pub critico_pct: i64,
+    /// Tipo de daño de sus ataques, ataques que dura (0: sin límite) y curación al empezar cada turno.
+    pub tipo: String, pub usos: i64, pub cura: String,
+    /// Anula el próximo ataque que no sea en área; nadie puede atacarlo salvo a distancia; solo puede atacar a ese combatiente.
+    pub evita: bool, pub intocable: bool, pub obliga: String,
+    /// El próximo ataque que reciba salta su defensa; no puede defenderse; saca dos dados y se queda el peor; ignora bonos fijos.
+    /// Daño que sufre al empezar cada turno y estados que pone su próximo ataque si impacta.
+    pub dano: String, pub aplica: Vec<Effect>,
+    pub vendido: bool, pub sin_defensa: bool, pub peor: bool, pub ignora_fijos: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -17,6 +30,8 @@ pub struct Fighter {
     pub id: String, pub name: String, pub side: String, pub sheet_id: Option<String>,
     /// Base (las caras del dado) y bonos fijos de raza, clase, genética y otros, que se suman aparte.
     pub stats: BTreeMap<String, i64>, pub bonus: BTreeMap<String, i64>,
+    /// Cuántos dados tira por estadística: las criaturas crecidas tiran 2d o 3d. Lo que falta vale 1.
+    pub count: BTreeMap<String, i64>,
     pub hp: i64, pub hp_max: i64, pub pos: i64, pub initiative: i64, pub armor: i64,
     pub atk_extra: String, pub def_extra: String, pub absolute_stat: String,
     /// Dados del equipo por estadística, armas que lleva y daño que resta su armadura.
@@ -28,7 +43,9 @@ pub struct Fighter {
     pub cds: BTreeMap<String, i64>, pub effects: Vec<Effect>, pub immune: BTreeMap<String, i64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Combat { pub round: i64, pub turn: usize, pub started: bool, pub seed: String, pub rng: Rng, pub fighters: Vec<Fighter>, pub log: Vec<String> }
+pub struct Combat { pub round: i64, pub turn: usize, pub started: bool, pub seed: String, pub rng: Rng, pub fighters: Vec<Fighter>, pub log: Vec<String>,
+    /// En el laboratorio no se escriben las notas para el narrador.
+    #[serde(skip)] pub lab: bool }
 
 impl Fighter {
     /// Reducciones de un estado. No se suman entre sí: cuenta solo la mayor.
@@ -42,20 +59,26 @@ impl Fighter {
     pub fn fixed(&self, s: &str) -> i64 { self.cut(s, self.bonus.get(s).copied().unwrap_or(0)) }
     /// Valor completo, para los modificadores de desafío e iniciativa.
     pub fn stat(&self, s: &str) -> i64 { (self.faces(s) + self.fixed(s)).max(1) }
+    pub fn dice_n(&self, s: &str) -> i64 { self.count.get(s).copied().unwrap_or(1).max(1) }
+    fn throw(&self, s: &str, rng: &mut Rng) -> i64 { let f = self.faces(s); (0..self.dice_n(s)).map(|_| rng.die(f)).sum() }
+    pub fn fill(&self, e: &str, s: &str) -> String { if e.contains("dx") { e.replace("dx", &format!("d{}", self.faces(s))) } else { e.into() } }
     fn both(&self, s: &str) -> Option<(i64, i64)> { Some((self.faces(s), self.fixed(s))) }
-    fn blocked(&self, f: fn(&Effect) -> bool) -> Option<&str> { self.effects.iter().find(|e| f(e)).map(|e| e.nombre.as_str()) }
+    pub fn blocked(&self, f: fn(&Effect) -> bool) -> Option<&str> { self.effects.iter().find(|e| f(e)).map(|e| e.nombre.as_str()) }
     pub fn active(&self) -> bool { !self.out && self.downed.is_none() }
 }
 
-fn int(v: &Value, p: &str, d: i64) -> i64 { v.pointer(p).and_then(Value::as_i64).unwrap_or(d) }
-fn round_half(n: i64, pct: i64) -> i64 { (n * pct + 50).div_euclid(100) }
+pub(crate) fn int(v: &Value, p: &str, d: i64) -> i64 { v.pointer(p).and_then(Value::as_i64).unwrap_or(d) }
+pub(crate) fn round_half(n: i64, pct: i64) -> i64 { (n * pct + 50).div_euclid(100) }
 fn s<'a>(a: &'a Value, k: &str) -> &'a str { a[k].as_str().unwrap_or("") }
 
-pub struct Attack<'a> { pub stat: &'a str, pub kind: &'a str, pub extra: &'a str, pub mode: &'a str, pub reaction: &'a str, pub weak_stat: Option<&'a str>, pub force: bool }
+#[derive(Default)]
+pub struct Attack<'a> { pub stat: &'a str, pub kind: &'a str, pub extra: &'a str, pub mode: &'a str, pub reaction: &'a str, pub weak_stat: Option<&'a str>, pub force: bool,
+    /// En área no se puede esquivar; sin bonos cuenta solo el dado; `pct` recorta el daño final.
+    pub area: bool, pub plain: bool, pub pct: Option<i64> }
 
 impl Combat {
-    pub fn new(seed: u64) -> Self { Combat { round: 0, turn: 0, started: false, seed: seed.to_string(), rng: Rng(seed), fighters: vec![], log: vec![] } }
-    fn say(&mut self, t: String) { self.log.push(t); }
+    pub fn new(seed: u64) -> Self { Combat { round: 0, turn: 0, started: false, seed: seed.to_string(), rng: Rng(seed), fighters: vec![], log: vec![], lab: false } }
+    pub(crate) fn say(&mut self, t: String) { self.log.push(t); }
     fn idx(&self, id: &str) -> Res<usize> { self.fighters.iter().position(|f| f.id == id).ok_or_else(|| "Ese combatiente no está en el encuentro.".into()) }
 
     pub fn add(&mut self, mut f: Fighter) -> Res<()> {
@@ -123,7 +146,7 @@ impl Combat {
             "atacar" | "sacrificio" => {
                 let t = self.idx(s(a, "target"))?;
                 let mode = if kind == "sacrificio" { "sacrificio" } else if s(a, "mode").is_empty() { "normal" } else { s(a, "mode") };
-                self.attack(i, t, &Attack { stat: s(a, "stat"), kind: s(a, "damage"), extra: s(a, "extra"), mode, reaction: s(a, "reaction"), weak_stat: a["weak_stat"].as_str().filter(|x| !x.is_empty()), force }, r)?;
+                self.attack(i, t, &Attack { stat: s(a, "stat"), kind: s(a, "damage"), extra: s(a, "extra"), mode, reaction: s(a, "reaction"), weak_stat: a["weak_stat"].as_str().filter(|x| !x.is_empty()), force, ..Default::default() }, r)?;
             }
             "defensa_absoluta" => { self.fighters[i].absolute = true; let n = self.fighters[i].name.clone(); self.say(format!("{n} se centra en defender: sumará {} a su próxima defensa.", self.fighters[i].absolute_stat)); }
             "acercar" | "alejar" | "caminar" => {
@@ -161,7 +184,7 @@ impl Combat {
         Ok(())
     }
 
-    fn step(&mut self, i: usize, away: bool, m: i64, r: &Value) -> Res<()> {
+    pub(crate) fn step(&mut self, i: usize, away: bool, m: i64, r: &Value) -> Res<()> {
         let Some(e) = self.enemy(i) else { return err("No hay un enemigo de referencia para moverse.") };
         let lim = int(r, "/combate/limite_metros", 5);
         let (me, en) = (self.fighters[i].pos, self.fighters[e].pos);
@@ -208,21 +231,29 @@ impl Combat {
         }
         // Ataque
         let faces = att.faces(a.stat);
-        let nat = self.rng.die(faces);
+        let n = att.dice_n(a.stat);
+        let mut nat = att.throw(a.stat, &mut self.rng);
+        if att.effects.iter().any(|e| e.peor) { nat = nat.min(att.throw(a.stat, &mut self.rng)); }
         let look = |x: &str| att.both(x);
-        let mut total = nat + att.fixed(a.stat);
-        for e in [a.extra, att.atk_extra.as_str(), att.dice.get(a.stat).map_or("", String::as_str)] { if !e.trim().is_empty() { total += roll(e, &look, &mut self.rng)?["total"].as_i64().unwrap(); } }
+        let mut total = nat + if a.plain { 0 } else { att.fixed(a.stat) };
+        for (k, e) in [a.extra, att.atk_extra.as_str(), att.dice.get(a.stat).map_or("", String::as_str)].into_iter().enumerate() { if !e.trim().is_empty() && (k == 0 || !a.plain) { total += roll(&att.fill(e, a.stat), &look, &mut self.rng)?["total"].as_i64().unwrap(); } }
+        let mine: Vec<&Effect> = att.effects.iter().filter(|e| (e.con.is_empty() || e.con == a.stat) && (e.contra.is_empty() || e.contra == def.id)).collect();
+        for e in &mine { for (x, sg) in [(&e.ataque, 1), (&e.menos_ataque, -1)] { if !x.is_empty() { total += sg * roll(&att.fill(x, a.stat), &look, &mut self.rng)?["total"].as_i64().unwrap(); } } }
+        self.fighters[i].effects.retain_mut(|e| if e.usos > 0 && (e.con.is_empty() || e.con == a.stat) { e.usos -= 1; e.usos > 0 } else { true });
         let mut line = format!("{} ataca a {} con {} ({kind}): {nat}{}", att.name, def.name, a.stat, if total != nat { format!(", {total} con bonos") } else { String::new() });
         total = total.max(0);
-        if nat == 1 && faces > 1 {
+        if nat == n && faces > 1 {
             if a.stat == "Arcano" { self.say(format!("{line}. Fallo crítico: el hechizo no sale y gasta su carga.")); return Ok(0); }
             self.fighters[i].lose_turn = true;
             line += ". Fallo crítico: perderá su próximo turno";
         }
         if att.effects.iter().any(|e| e.ciego) && self.rng.die(10) == 1 { self.say(format!("{line}. Está cegado y el ataque no llega.")); return Ok(0); }
-        let crit = ty["sin_critico"] != true && nat as f64 > faces as f64 * r.pointer("/combate/critico_fraccion").and_then(Value::as_f64).unwrap_or(0.75);
+        let crit = ty["sin_critico"] != true && nat as f64 > (faces * n) as f64 * mine.iter().filter(|e| e.critico_pct > 0).map(|e| e.critico_pct as f64 / 100.0).fold(r.pointer("/combate/critico_fraccion").and_then(Value::as_f64).unwrap_or(0.75), f64::min);
+        let raw = ty["ignora_fijos"] == true || mine.iter().any(|e| e.ignora_fijos);
         // Defensa
-        let mut sacrifice = a.mode == "sacrificio" || a.mode == "sigilo";
+        let sold = def.effects.iter().any(|e| e.vendido);
+        if sold { self.fighters[t].effects.retain(|e| !e.vendido); }
+        let mut sacrifice = a.mode == "sacrificio" || a.mode == "sigilo" || sold || def.effects.iter().any(|e| e.sin_defensa);
         let mut pct = 100;
         let mut defense = 0;
         if a.reaction == "esquivar" {
@@ -237,23 +268,25 @@ impl Combat {
             let cd = int(r, "/combate/cd/esquivar", 1);
             self.fighters[t].cds.insert("esquivar".into(), cd + 1);
         } else if !sacrifice && ty["ignora_defensa"] != true && a.reaction != "ninguna" {
-            let cf = def.faces("Constitución");
-            let d = self.rng.die(cf);
-            if d == 1 && cf > 1 {
+            let (cf, cn) = (def.faces("Constitución"), def.dice_n("Constitución"));
+            let mut d = def.throw("Constitución", &mut self.rng);
+            if def.effects.iter().any(|e| e.peor) { d = d.min(def.throw("Constitución", &mut self.rng)); }
+            if d == cn && cf > 1 {
                 sacrifice = true;
                 self.fighters[t].lose_turn = true;
-                line += &format!(". {} saca 1 al defender: recibe todo y perderá su próximo turno", def.name);
+                line += &format!(". {} saca {d} al defender: recibe todo y perderá su próximo turno", def.name);
             } else {
-                defense = d - round_half(d, int(ty, "/ignora_const_pct", 0)) + if ty["ignora_fijos"] == true { 0 } else { def.fixed("Constitución") };
+                defense = d - round_half(d, int(ty, "/ignora_const_pct", 0)) + if raw { 0 } else { def.fixed("Constitución") };
                 if !def.def_extra.trim().is_empty() {
                     let x = roll(&def.def_extra, &|x| def.both(x), &mut self.rng)?;
                     for p in x["parts"].as_array().unwrap() {
                         let fixed = p["dice"].as_array().unwrap().is_empty();
-                        if (fixed && ty["ignora_fijos"] == true) || (!fixed && ty["ignora_dados_extra"] == true) { continue; }
+                        if (fixed && raw) || (!fixed && ty["ignora_dados_extra"] == true) { continue; }
                         defense += p["value"].as_i64().unwrap();
                     }
                 }
-                if d == cf || def.absolute { let k = if def.absolute { def.absolute_stat.as_str() } else { "Fuerza" }; defense += self.rng.die(def.faces(k)) + def.fixed(k); }
+                for e in &def.effects { for (x, sg) in [(&e.defensa, 1), (&e.menos_defensa, -1)] { if !x.is_empty() && (e.contra.is_empty() || e.contra == att.id) { defense += sg * roll(&def.fill(x, "Constitución"), &|x| def.both(x), &mut self.rng)?["total"].as_i64().unwrap(); } } }
+                if d == cf * cn || def.absolute { let k = if def.absolute { def.absolute_stat.as_str() } else { "Fuerza" }; defense += def.throw(k, &mut self.rng) + def.fixed(k); }
                 let cut = def.effects.iter().map(|e| e.defensa_pct).max().unwrap_or(0);
                 defense = round_half(defense, 100 - cut).max(0);
                 line += &format!(". {} defiende {defense}", def.name);
@@ -264,7 +297,9 @@ impl Combat {
         let mut dmg = (total - defense).max(0);
         if crit && dmg > 0 { dmg = round_half(dmg, 100 + int(ty, "/critico_bono_pct", int(r, "/combate/critico_bono_pct", 25))); line += ". Crítico"; }
         if def.anomalous { dmg *= int(ty, "/multiplica_vs_anomalo", 1); }
-        dmg = round_half(dmg, pct);
+        dmg = round_half(dmg, pct * a.pct.unwrap_or(100) / 100);
+        let (more, less) = (mine.iter().map(|e| e.dano_pct).sum::<i64>(), def.effects.iter().map(|e| e.reduce_pct).sum::<i64>().min(90));
+        if more != 0 || less > 0 { dmg = round_half(round_half(dmg, (100 + more).max(0)), 100 - less); }
         if def.reduce > 0 && dmg > 0 { let cut = def.reduce.min(dmg); dmg -= cut; line += &format!(". Su equipo reduce {cut}"); }
         self.say(format!("{line}. {}", if dmg > 0 { format!("{dmg} de daño.") } else { "Sin daño.".into() }));
         if dmg > 0 {
@@ -272,12 +307,12 @@ impl Combat {
             self.damage(t, if shielded && kind == "Contundente" { round_half(dmg, 100 + int(r, "/combate/sobrearmadura_contundente_pct", 25)) } else { dmg }, r);
             self.effect(t, kind, &ty["efecto"], a.weak_stat, shielded)?;
             if crit { self.effect(t, kind, &ty["efecto_critico"], a.weak_stat, shielded)?; }
-            if let Some(n) = ty["nota"].as_str() { self.say(format!("Nota: {n}")); }
+            if let Some(n) = ty["nota"].as_str().filter(|_| !self.lab) { self.say(format!("Nota: {n}")); }
         }
         Ok(dmg)
     }
 
-    fn effect(&mut self, t: usize, kind: &str, e: &Value, weak: Option<&str>, shielded: bool) -> Res<()> {
+    pub(crate) fn effect(&mut self, t: usize, kind: &str, e: &Value, weak: Option<&str>, shielded: bool) -> Res<()> {
         if e.is_null() || !self.fighters[t].active() || self.fighters[t].immune.get(kind).is_some_and(|x| *x > 0) { return Ok(()); }
         let mut ef: Effect = serde_json::from_value(e.clone())?;
         // La sobrearmadura solo deja pasar lo que bloquea acciones.
@@ -293,7 +328,7 @@ impl Combat {
         Ok(())
     }
 
-    fn damage(&mut self, t: usize, d: i64, r: &Value) {
+    pub(crate) fn damage(&mut self, t: usize, d: i64, r: &Value) {
         let f = &mut self.fighters[t];
         if f.armor > 0 {
             f.armor -= d;
@@ -312,7 +347,7 @@ impl Combat {
         }
     }
     /// Cura; a un caído solo lo levanta una fuente externa que sume 1/3 de su vida máxima.
-    fn heal(&mut self, i: usize, h: i64, external: bool, r: &Value) {
+    pub(crate) fn heal(&mut self, i: usize, h: i64, external: bool, r: &Value) {
         if h <= 0 { return; }
         let f = &mut self.fighters[i];
         if f.downed.is_some() {
@@ -388,41 +423,4 @@ impl Combat {
         }
         Ok(())
     }
-}
-
-/// Laboratorio: repite un duelo muchas veces y resume lo que ocurre.
-pub fn duel(a: &Fighter, b: &Fighter, kind: [&str; 2], stat: [&str; 2], runs: usize, seed: u64, r: &Value) -> Res<Value> {
-    if !(1..=20000).contains(&runs) { return err("Entre 1 y 20.000 combates."); }
-    let mut rng = Rng(seed);
-    let (mut wins, mut none, mut rounds, mut attacks, mut dealt, mut lost) = ([0usize; 2], 0, vec![], 0usize, 0i64, 0usize);
-    for _ in 0..runs {
-        let mut c = Combat::new(rng.die(i64::MAX) as u64);
-        c.add(Fighter { id: "a".into(), side: "A".into(), ..a.clone() })?;
-        c.add(Fighter { id: "b".into(), side: "B".into(), ..b.clone() })?;
-        c.start()?;
-        let win = loop {
-            if c.round > 300 { break None; }
-            let i = c.turn;
-            let k = if c.fighters[i].side == "A" { 0 } else { 1 };
-            if c.fighters[i].blocked(|e| e.sin_atacar || e.sin_regular).is_none() {
-                dealt += c.attack(i, 1 - i, &Attack { stat: stat[k], kind: kind[k], extra: "", mode: "normal", reaction: "", weak_stat: Some(stat[1 - k]), force: true }, r)?;
-                attacks += 1;
-            }
-            if !c.fighters[1 - i].active() { break Some(k); }
-            lost += c.fighters.iter().filter(|f| f.lose_turn).count();
-            c.log.clear();
-            c.end_turn(r)?;
-            if !c.fighters[c.turn].active() { break Some(if c.fighters[c.turn].side == "A" { 1 } else { 0 }); }
-            if let Some(d) = c.fighters.iter().find(|f| !f.active()) { break Some(if d.side == "A" { 1 } else { 0 }); }
-        };
-        match win { Some(k) => { wins[k] += 1; rounds.push(c.round) } None => none += 1 }
-    }
-    rounds.sort();
-    let pct = |p: usize| rounds.get((rounds.len() * p / 100).min(rounds.len().saturating_sub(1))).copied().unwrap_or(0);
-    let mut hist = BTreeMap::new();
-    let w = (pct(98) / 14).max(1);
-    for x in &rounds { *hist.entry((x / w * w).min(pct(98))).or_insert(0usize) += 1; }
-    Ok(json!({"runs": runs, "seed": seed.to_string(), "wins_a": wins[0], "wins_b": wins[1], "unfinished": none, "rounds": {"p10": pct(10), "median": pct(50), "p90": pct(90)},
-        "attacks_per_fight": attacks as f64 / runs as f64, "damage_per_attack": dealt as f64 / attacks.max(1) as f64, "lost_turns_per_fight": lost as f64 / runs as f64,
-        "histogram": hist.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(), "bin": w}))
 }

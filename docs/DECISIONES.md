@@ -32,6 +32,7 @@
 - **D-25** (autor) El equipo se añade pegando la ficha de Discord o con un asistente. Lo que siempre se aplica («+1d5 a carisma», «+10 de vida») se suma solo; lo que depende de la situación se muestra y se aplica a mano. Los límites de armas, escudos y ranuras avisan, no bloquean.
 - **D-26** (autor) Los dados iguales se juntan (1d5+3+1d5 se escribe y se tira como 2d5+3) y las pasivas de clase que siempre se aplican entran en el dado: Guerrero, Vanguardia y Dominio Arcano (Arconte T4). Se leen del texto de la clase. Las que dependen de la situación se listan, no se suman.
 - **D-27** (autor) La Constitución que da lo puesto no suma vida, solo defensa; sí la suman la base, raza, clases y genética, y los efectos que dicen «vida máxima». La calidad de una pieza importada puede ir a la estadística que se elija.
+- **D-28** (autor) El laboratorio enfrenta dos bandos de personajes y criaturas, hasta 16 en total. Cada criatura pelea en autocacería (1d2 al empezar su turno: 1, su ataque físico; 2, Arcano; las habilidades, en cuanto le sirven) o en modo normal, eligiendo lo que más le conviene. Los personajes siempre eligen lo más estratégico. Las habilidades se leen de su texto; cada una enseña lo que se entendió y se puede quitar.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -51,10 +52,13 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Las mejoras del yunque suman a la misma estadística que la calidad. Al llegar a +5 se abre una ranura de mineral más.
 - La reducción de 5 de las armaduras pesadas se resta al final, después de defensa y crítico. Un instrumento cambia su daño solo si el personaje tiene Armamento Danzante.
 - El equipo guardado ocupa un hueco de la mochila; el puesto, ninguno.
-- El laboratorio solo ataca y defiende: sin movimiento, esquives ni habilidades de clase.
+- Laboratorio: la vida de una criatura no está en los documentos. Se usa la regla de los personajes, (caras × dados + bono de Constitución) × 5, y se puede cambiar en cada criatura.
+- Laboratorio: con varios dados (3d25), es crítico pasar del 75 % del total posible, pifia si todos salen 1 y defensa máxima si todos salen al máximo.
+- Laboratorio: el 1d2 decide el ataque básico. Una mejora ligada a una estadística solo se usa si salió ese tipo de ataque. El ataque de sacrificio queda para el modo normal.
+- Laboratorio: todos empiezan a 0 metros. El sigilo, las invocaciones, los objetos de un uso y los hechizos no se simulan, y la habilidad que depende de ellos lo dice.
 
 ## Sin automatizar
-- Las habilidades de clase se muestran, pero sus efectos se aplican a mano.
+- Las habilidades de clase se muestran en la mesa, pero sus efectos se aplican a mano. Solo el laboratorio las usa.
 - Carnífice (segundo objetivo), Sísmico (área), Temporal, Ácido y el crítico Radiante aparecen como nota en el registro.
 
 ## Aplazado
