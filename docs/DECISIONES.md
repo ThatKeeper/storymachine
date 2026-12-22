@@ -3,7 +3,7 @@
 ## Del autor
 - **D-01** Las reglas y el lore se conservan literalmente. Las contradicciones se guardan como pendientes, sin elegir una versión.
 - **D-02** Lo que se importa entra como borrador o como propuesta; nada es canon hasta que el autor lo decide.
-- **D-03** Bestiario, razas, hechizos, maldiciones, reliquias, pactos, descanso y alquimia aparecen en «Próximamente».
+- **D-03** Hechizos, maldiciones, reliquias, pactos, descanso y alquimia aparecen en «Próximamente».
 - **D-07** «Acción Mayor» y «Acción Regular» son la misma.
 - **D-09** El Tier 8 de Guerrero es Campeón del Acero (35 de Fuerza).
 - **D-10** Los textos para Discord se reparten en 2.000 caracteres y es el autor quien marca la aprobación del staff.
@@ -15,8 +15,10 @@
 - **D-08** Los avisos (requisitos, continuidad, puntos de más) informan, no bloquean.
 
 - **D-11** La aplicación principal es una web en Vercel. El núcleo corre en el navegador y el mundo se guarda en IndexedDB; el servidor solo entrega la aplicación. No hay sincronización entre equipos.
-- **D-12** Los documentos van dentro de la aplicación, así que toda la web exige contraseña y se niega a abrir sin ella.
+- **D-12** La web y los documentos incluidos son públicos, sin contraseña. Lo que cada persona escribe se queda en su navegador.
 - **D-13** En la web, Claude se usa copiando y pegando en claude.ai, porque una web no puede acceder a Claude Code.
+- **D-14** Razas, bestiario y genética se leen de los documentos copiados del vault, sin reescribirlos. Los mundos ya creados reciben los documentos que les falten, sin tocar lo demás.
+- **D-15** Un solo aspecto, negro y oro, con la estructura de Prisma. Se retiraron Zafiro y Disordia.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.

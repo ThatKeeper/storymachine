@@ -116,7 +116,6 @@ export function Documents({ id, sub }: { id?: string; sub?: string }) {
 }
 
 const SOON: [string, string, string][] = [
-  ['Bestiario', 'Próximamente', 'Esperando tu material. Mientras tanto puedes crear criaturas a mano en un combate.'], ['Razas', 'Próximamente', 'Esperando tu material. La raza se escribe como texto libre en la ficha.'],
   ['Hechizos', 'Próximamente', 'Esperando la lista y sus ramas. El dado extra de un hechizo ya puede sumarse al atacar.'], ['Maldiciones', 'Próximamente', 'Esperando tu material. En combate ya puedes marcar a alguien como maldito.'],
   ['Reliquias', 'Próximamente', 'Esperando tu material.'], ['Pactos', 'Sin definir', 'El sistema aún no está decidido.'], ['Descanso largo', 'Sin definir', 'El sistema aún no está decidido.'], ['Alquimia', 'Sin implementar', 'El proyecto sigue abierto. Su índice está en Documentos.'],
 ]

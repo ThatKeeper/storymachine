@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { act, type Row, useData } from '../api'
-import { setTheme, THEMES } from '../App'
 import { Confirm, DayPick, Load, Num, opts, Page, Pick, Text, useEntities } from '../ui'
 import { openWorld, WEB } from '../web'
 import { Ask } from './Story'
@@ -36,15 +35,12 @@ export function Claude() {
 
 const size = (b: number) => `${(b / 1048576).toLocaleString('es', { maximumFractionDigits: 1 })} MB`
 export function Settings() {
-  const theme = useData('prefs.get').data?.theme ?? 'zafiro'
   const backups = useData<Row[]>('backup.list').data ?? []
   const history = useData<Row[]>('history', { limit: 40 }).data ?? []
   const diag = useData('diagnostics').data
-  const [now, setNow] = useState<string>()
   const [out, setOut] = useState<string>()
   const [file, setFile] = useState<File>()
   return <Page title="Ajustes y copias">
-    <section><h2>Aspecto</h2><div className="themes" role="radiogroup" aria-label="Aspecto">{THEMES.map(([k, n, d]) => <button key={k} role="radio" aria-checked={(now ?? theme) === k} data-theme={k} className="theme" onClick={() => { setTheme(k); setNow(k) }}><span className="demo"><i /><i /><i /></span><strong>{n}</strong><span>{d}</span></button>)}</div></section>
     <section><div className="row between"><h2>Copias de seguridad</h2><button className="primary" onClick={() => void act('backup.create', {}, 'Copia creada.')}>Hacer una copia ahora</button></div><p className="muted">Cada día se guarda una automáticamente. Se conservan las 14 últimas y todas las manuales.</p>
       {backups.map((b) => <div className="line" key={b.name}><span>{new Date(b.name.slice(0, 10) + 'T' + b.name.slice(11, 19).replace(/-/g, ':') + 'Z').toLocaleString('es')} <small>{b.name.includes('_auto') ? 'Automática' : b.name.includes('antes-de') ? 'Antes de restaurar' : 'Manual'}, {size(b.bytes)}</small></span><Confirm ask="Sustituir el mundo actual por esta copia" onYes={() => void act('backup.restore', { name: b.name }, 'Mundo restaurado. Se guardó una copia del estado anterior.')}>Restaurar</Confirm></div>)}</section>
     {WEB && <section><h2>Archivo del mundo</h2><p>Tu mundo se guarda en este navegador, no en internet. Descárgalo de vez en cuando: si borras los datos del navegador o cambias de equipo, lo necesitarás.</p><div className="row"><button className="primary" onClick={() => void act('world.download', {}, 'Mundo descargado.')}>Descargar mundo</button><label className="button">Elegir archivo para abrir<input className="hidden" type="file" accept=".arkenadia" onChange={(e) => { setFile(e.target.files?.[0]); e.target.value = '' }} /></label>{file && <Confirm ask={`Sustituir el mundo actual por ${file.name}`} onYes={async () => { const f = file; setFile(undefined); await openWorld(f) }}>Abrir {file.name}</Confirm>}</div></section>}

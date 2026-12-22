@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
-import middleware from '../middleware'
 
 const person = async (page: Page, n: string) => {
   await page.goto('/#/mundo')
@@ -10,18 +9,6 @@ const person = async (page: Page, n: string) => {
   await expect(page.getByRole('heading', { name: n })).toBeVisible()
 }
 const count = async (page: Page, n: number) => { await page.goto('/#/mundo'); await expect(page.locator('.index > li')).toHaveCount(n) }
-
-test('la contraseña protege toda la web', async () => {
-  const ask = (h?: string) => middleware(new Request('https://x.test/assets/nucleo.wasm', { headers: h ? { authorization: h } : {} }))
-  const basic = (s: string) => `Basic ${Buffer.from(s).toString('base64')}`
-  delete process.env.CLAVE_ACCESO
-  expect((await ask(basic('yo:')))!.status).toBe(503)
-  process.env.CLAVE_ACCESO = 'corta'
-  expect((await ask(basic('yo:corta')))!.status).toBe(503)
-  process.env.CLAVE_ACCESO = 'ñandú:azul 2026'
-  for (const h of [undefined, 'Basic', 'Basic %%%', 'Bearer x', basic('yo:'), basic('yo:ñandú')]) expect((await ask(h))!.status, h).toBe(401)
-  expect((await ask(basic('yo:ñandú:azul 2026')))!.headers.get('x-middleware-next')).toBe('1')
-})
 
 test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ page, context, browser }) => {
   await person(page, 'Aria')

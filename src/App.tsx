@@ -1,11 +1,12 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react'
-import { act, call, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
+import { act, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
 import { Empty, go } from './ui'
 import { Home } from './views/Home'
 import { Contradictions, Documents, Inbox, Soon, Timeline } from './views/Canon'
 import { World } from './views/World'
 import { Discord, Writing } from './views/Story'
+import { Bestiary, Genetics, Races } from './views/Codex'
 import { Combat, Dice, Lab } from './views/Table'
 import { Classes, Rules } from './views/Rules'
 import { Claude, Settings } from './views/System'
@@ -13,21 +14,13 @@ import { Claude, Settings } from './views/System'
 type View = (p: { id?: string; sub?: string }) => ReactNode
 const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Inicio', items: [['inicio', 'Inicio', Home]] },
-  { name: 'Mundo', items: [['mundo', 'Fichas', World], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions], ['documentos', 'Documentos', Documents], ['proximamente', 'Próximamente', Soon]] },
+  { name: 'Códice', items: [['razas', 'Razas', Races], ['bestiario', 'Bestiario', Bestiary], ['genetica', 'Genética', Genetics], ['clases', 'Clases', Classes], ['reglas', 'Reglas', Rules], ['documentos', 'Documentos', Documents]] },
+  { name: 'Mundo', items: [['mundo', 'Fichas', World], ['bandeja', 'Bandeja de revisión', Inbox], ['cronologia', 'Cronología', Timeline], ['contradicciones', 'Contradicciones', Contradictions]] },
   { name: 'Historia', items: [['escritura', 'Escritura', Writing], ['discord', 'Mensajes de Discord', Discord]] },
-  { name: 'Mesa', items: [['combate', 'Combate', Combat], ['dados', 'Dados y desafíos', Dice], ['clases', 'Clases', Classes], ['reglas', 'Reglas', Rules], ['laboratorio', 'Laboratorio', Lab]] },
-  { name: 'Aplicación', items: [['claude', 'Claude', Claude], ['ajustes', 'Ajustes y copias', Settings]] },
+  { name: 'Mesa', items: [['combate', 'Combate', Combat], ['dados', 'Dados y desafíos', Dice], ['laboratorio', 'Laboratorio', Lab]] },
+  { name: 'Aplicación', items: [['ajustes', 'Ajustes y copias', Settings], ['claude', 'Claude', Claude], ['proximamente', 'Próximamente', Soon]] },
 ]
 const ROUTES = new Map(NAV.flatMap((g) => g.items.map(([k, , v]) => [k, v] as const)))
-export const THEMES: [string, string, string][] = [
-  ['zafiro', 'Zafiro', 'Azul nocturno y tipografía de libro. Para escribir muchas horas.'],
-  ['prisma', 'Prisma', 'Claro, con pestañas arriba. Para consultar y ordenar el archivo.'],
-  ['disordia', 'Disordia', 'Oscuro, compacto y directo. Para dirigir una partida.'],
-]
-export function setTheme(t: string) {
-  document.documentElement.dataset.theme = t
-  void call('prefs.set', { value: { theme: t } }).catch((e: Error) => toast(e.message, true))
-}
 
 class Boundary extends Component<{ children: ReactNode; k: string }, { e?: Error }> {
   state: { e?: Error } = {}
@@ -40,9 +33,7 @@ export function App() {
   const [hash, setHash] = useState(location.hash)
   const [find, setFind] = useState(false)
   const [msg, setMsg] = useState<{ text: string; bad: boolean; n: number }>()
-  const prefs = useData('prefs.get')
   const home = useData('home')
-  useEffect(() => { if (prefs.data?.theme) document.documentElement.dataset.theme = prefs.data.theme }, [prefs.data])
   useEffect(() => {
     const h = () => setHash(location.hash)
     const undo = async () => { await flushAll(); const l = await act<string>('undo'); if (l) toast(`Deshecho: ${l}`) }
@@ -66,14 +57,14 @@ export function App() {
   const key = ROUTES.has(route) ? route : 'inicio'
   const V = ROUTES.get(key)!
   const badge: Record<string, number> = { bandeja: home.data?.proposals, contradicciones: home.data?.contradictions, discord: home.data?.discord }
-  return <div className="shell">
+  return <div className="shell" data-sub={NAV.some((g) => g.items.length > 1 && g.items.some(([k]) => k === key))}>
     <a className="skip" href="#contenido" onClick={(e) => { e.preventDefault(); document.getElementById('contenido')?.focus() }}>Ir al contenido</a>
     <nav aria-label="Principal">
       <button className="brand" onClick={() => go('inicio')}>Arkenadia</button>
       <button className="find" onClick={() => setFind(true)}>Buscar <kbd>Ctrl K</kbd></button>
       <div className="groups">{NAV.map((g) => { const on = g.items.some(([k]) => k === key); return <div key={g.name} className="group" data-on={on}>
-        <button className="group-name" onClick={() => go(g.items[0][0])}>{g.name}</button>
-        <ul>{g.items.map(([k, t]) => <li key={k}><a href={`#/${k}`} aria-current={k === key ? 'page' : undefined}>{t}{badge[k] ? <span className="count">{badge[k]}</span> : null}</a></li>)}</ul></div> })}</div>
+        <a className="group-name" href={`#/${g.items[0][0]}`} aria-current={on ? 'true' : undefined}>{g.name}</a>
+        <ul hidden={!on || g.items.length < 2}>{g.items.map(([k, t]) => <li key={k}><a href={`#/${k}`} aria-current={k === key ? 'page' : undefined}>{t}{badge[k] ? <span className="count">{badge[k]}</span> : null}</a></li>)}</ul></div> })}</div>
     </nav>
     <main id="contenido" tabIndex={-1}><Boundary k={hash}><V key={key} id={id} sub={sub} /></Boundary></main>
     {find && <Search onClose={() => setFind(false)} />}

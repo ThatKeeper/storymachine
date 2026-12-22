@@ -1,18 +1,18 @@
 # STORYMACHINE (nombre provisional)
 
-Página web para escribir y dirigir partidas en Arkenadia. El mundo se guarda en tu navegador, no en un servidor, y se puede descargar como un único archivo `.arkenadia`.
+Página web de Arkenadia: razas, bestiario, genética, clases y reglas, con herramientas para escribir y dirigir partidas. Es pública en [storymachine-iota.vercel.app](https://storymachine-iota.vercel.app). El mundo se guarda en tu navegador, no en un servidor, y se puede descargar como un único archivo `.arkenadia`.
 
 ## Publicar en Vercel
 
 1. En [vercel.com/new](https://vercel.com/new), importa este repositorio. `vercel.json` ya trae la configuración.
-2. Antes de desplegar, añade la variable de entorno `CLAVE_ACCESO` con una contraseña de 12 caracteres o más. Protege toda la web, incluidos los documentos; sin ella no se abre.
-3. Despliega. Al entrar, el navegador pide usuario (pon cualquiera) y contraseña.
+2. Despliega. No hace falta configurar nada más.
 
 Después, cada cambio en `main` se publica solo.
 
 ## Tus datos
 
-- Cada navegador tiene su propio mundo. Para pasar de uno a otro: Ajustes, **Descargar mundo**, y allí **Elegir archivo para abrir**.
+- Quien visita la web ve los documentos incluidos, nunca tu mundo: cada navegador tiene el suyo.
+- Para pasar tu mundo de un navegador a otro: Ajustes, **Descargar mundo**, y allí **Elegir archivo para abrir**.
 - Descárgalo con frecuencia: borrar los datos del navegador borra también el mundo y sus copias.
 - Solo puede estar abierta en una pestaña a la vez.
 
@@ -35,7 +35,7 @@ Sigue disponible para Windows y usa el mismo archivo. En GitHub, **Actions**, **
 
 - `crates/core`: mundo, reglas, combate e importación. `crates/web`: su puerta al navegador.
 - `src`: la interfaz. `src/nucleo`: el núcleo ya compilado, porque Vercel no tiene Rust.
-- `middleware.ts`: la contraseña. `src-tauri`: la ventana de escritorio.
+- `src/codice.ts`: convierte los documentos de razas, bestiario y genética en fichas. `src-tauri`: la ventana de escritorio.
 
 Lee [docs/DECISIONES.md](docs/DECISIONES.md) para las interpretaciones de reglas y [docs/DISENO.md](docs/DISENO.md) para la interfaz.
 

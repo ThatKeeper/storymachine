@@ -120,6 +120,8 @@ impl App {
                 json!(out)
             }
             "documents" => json!(store::query(&c, "SELECT id,title,path,doc_type,status,private,version,length(content) AS size FROM documents ORDER BY path", &[])?),
+            // Secciones de los documentos de una carpeta, para las vistas de razas, bestiario y genética.
+            "folder" => json!(store::query(&c, "SELECT s.id,s.heading,s.level,s.body,s.document_id,d.path,d.title FROM sections s JOIN documents d ON d.id=s.document_id WHERE substr(d.path,1,length(?1))=?1 ORDER BY d.path,s.ordinal", &[s(a, "prefix")?.to_string().into()])?),
             "proposal.accept" => {
                 let op = Op::begin(&mut c, "Aceptar propuesta")?;
                 let mut out = vec![];

@@ -24,7 +24,7 @@ fn carga_inicial_fiel_a_los_documentos() {
     let t = T::new();
     let docs = t.list("documents", json!({}));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contenido/documentos");
-    assert_eq!(docs.len(), 22);
+    assert_eq!(docs.len(), 49);
     for d in &docs {
         assert_eq!(d["status"], "borrador");
         assert_eq!(d["content"].as_str().unwrap(), std::fs::read_to_string(root.join(d["path"].as_str().unwrap())).unwrap());
@@ -349,4 +349,27 @@ fn respuesta_pegada_se_registra_y_solo_propone() {
     t.ok("ai.settings", json!({"settings": s}));
     assert_eq!(t.ok("ai.record", a)["output"], "La vida.");
     assert_eq!(t.ok("list", json!({"table": "ai_runs"})).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn un_mundo_anterior_recibe_los_documentos_nuevos() {
+    let t = T::new();
+    let me = t.person("Aria");
+    let edited = t.list("documents", json!({"title": "Construcción"}))[0]["id"].clone();
+    t.save("documents", json!({"id": edited, "status": "canon"}));
+    // Se deja como estaba en la primera edición: sin razas, bestiario ni genética.
+    t.app.lock().execute_batch("DELETE FROM sections WHERE document_id IN(SELECT id FROM documents WHERE path LIKE 'Sistemas/Razas/%' OR path LIKE 'Sistemas/Bestiario/%' OR path LIKE 'Sistemas/Genetica/%');
+        DELETE FROM documents WHERE path LIKE 'Sistemas/Razas/%' OR path LIKE 'Sistemas/Bestiario/%' OR path LIKE 'Sistemas/Genetica/%';
+        UPDATE meta SET value='{\"version\":1}' WHERE key='semilla';").unwrap();
+    let old = t.app.to_bytes().unwrap();
+    let app = sm_core::App::from_bytes(Some(&old)).unwrap();
+    let list = |tb: &str, w: Value| app.call("list", &json!({"table": tb, "where": w})).unwrap().as_array().unwrap().clone();
+    assert_eq!(list("documents", json!({})).len(), 49);
+    assert_eq!(list("documents", json!({"id": edited}))[0]["status"], "canon");
+    assert_eq!(list("entities", json!({}))[0]["id"], json!(me));
+    assert_eq!((list("classes", json!({})).len(), list("contradictions", json!({})).len()), (42, 18));
+    assert!(!app.call("folder", &json!({"prefix": "Sistemas/Razas/"})).unwrap().as_array().unwrap().is_empty());
+    // La segunda vez no hay nada que añadir.
+    let again = sm_core::App::from_bytes(Some(&app.to_bytes().unwrap())).unwrap();
+    assert_eq!(again.call("list", &json!({"table": "documents"})).unwrap().as_array().unwrap().len(), 49);
 }

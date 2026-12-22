@@ -36,23 +36,35 @@ pub fn import(op: &Op, path: &str, content: &str) -> Res<(String, &'static str)>
     Ok((id, if prev.is_some() { "actualizado" } else { "nuevo" }))
 }
 
+/// Versión del contenido incluido. Al subirla, los mundos ya creados reciben los documentos nuevos.
+const EDITION: i64 = 2;
+
 /// Primera apertura: importa los documentos de Arkenadia, las clases y las propuestas.
+/// En un mundo de una edición anterior solo añade los documentos que le faltan, sin tocar los demás.
 pub fn seed(conn: &mut Connection) -> Res<bool> {
-    if store::meta_get(conn, "semilla")?.is_some() { return Ok(false); }
+    let had = store::meta_get(conn, "semilla")?;
+    if had.as_ref().is_some_and(|m| m["version"].as_i64().unwrap_or(1) >= EDITION) { return Ok(false); }
     let op = Op::begin(conn, "Carga inicial de Arkenadia")?;
     let mut files = vec![];
     collect(&CONTENT, &mut files);
     files.sort_by_key(|f| f.0.clone());
+    if had.is_some() {
+        let have = store::query(op.conn(), "SELECT path FROM documents", &[])?;
+        files.retain(|(p, _)| NEW_IN_2.iter().any(|d| p.starts_with(d)) && !have.iter().any(|h| h["path"] == json!(p)));
+    }
     for (p, c) in &files { import(&op, p, c)?; }
-    for (p, c) in &files { if p.contains("Clases/") || p.starts_with("Anexos/") { classes(&op, c)?; } }
-    crate::rules::seed(&op)?;
-    proposals(&op)?;
+    if had.is_none() {
+        for (p, c) in &files { if p.contains("Clases/") || p.starts_with("Anexos/") { classes(&op, c)?; } }
+        crate::rules::seed(&op)?;
+        proposals(&op)?;
+    }
     // La carga inicial es el punto de partida: no se ofrece como algo que deshacer.
     op.conn().execute("DELETE FROM audit WHERE op_id=?1", [&op.id])?;
-    store::meta_set(op.conn(), "semilla", &json!({"version": 1, "fecha": store::now()}))?;
+    store::meta_set(op.conn(), "semilla", &json!({"version": EDITION, "fecha": store::now()}))?;
     op.commit()?;
     Ok(true)
 }
+const NEW_IN_2: [&str; 3] = ["Sistemas/Razas/", "Sistemas/Bestiario/", "Sistemas/Genetica/"];
 fn collect(d: &'static Dir, out: &mut Vec<(String, &'static str)>) {
     for f in d.files() {
         if let Some(c) = f.contents_utf8() { out.push((f.path().to_string_lossy().replace('\\', "/"), c)); }

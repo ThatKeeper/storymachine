@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { fold } from '../codice'
 import { act, remove, type Row, save, useData, useDraft } from '../api'
-import { Confirm, DayPick, dayText, Dialog, Empty, go, KINDS, Load, Num, opts, Page, Pick, Saved, STATS, Status, Text, useCalendar, useEntities } from '../ui'
+import { Confirm, DayPick, dayText, Dialog, Empty, Field, go, KINDS, Load, Num, opts, Page, Pick, Saved, STATS, Status, Text, useCalendar, useEntities } from '../ui'
 import { Source } from './Canon'
+import { useRaces } from './Codex'
 
 const canonOpts: [string, string][] = [['borrador', 'Borrador'], ['canon', 'Canon'], ['rumor', 'Rumor'], ['descartado', 'Descartado']]
 const KNOW: Record<string, string> = { sabe: 'Lo sabe', sospecha: 'Lo sospecha', cree_falso: 'Cree otra cosa', olvido: 'Lo olvidó', ignora: 'No lo sabe' }
@@ -53,7 +55,8 @@ function Profile({ id, name }: { id: string; name: string }) {
 }
 function ProfileForm({ row, name }: { row: Row; name: string }) {
   const { draft, set, state } = useDraft('profiles', row, `Perfil de ${name}`)
-  return <section><div className="row between"><h2>Perfil</h2><Saved s={state} /></div><div className="cols three">{[['race', 'Raza'], ['age', 'Edad'], ['occupation', 'Oficio']].map(([k, l]) => <Text key={k} label={l} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</div>
+  const races = useRaces().data ?? [], race = races.find((r) => fold(r.name) === fold(draft.race.trim()))
+  return <section><div className="row between"><h2>Perfil</h2><Saved s={state} /></div><div className="cols three"><Field label="Raza">{(id) => <><input id={id} list="razas" value={draft.race} onChange={(e) => set({ race: e.target.value })} /><datalist id="razas">{races.map((r) => <option key={r.slug} value={r.name} />)}</datalist>{race && <small><a href={`#/razas/${race.slug}`}>Ver {race.name}</a>: {race.stats.join(' ')}</small>}</>}</Field>{[['age', 'Edad'], ['occupation', 'Oficio']].map(([k, l]) => <Text key={k} label={l} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</div>
     {PROFILE.map(([k, l, r]) => <Text key={k} label={l} rows={r} value={draft[k]} onChange={(v) => set({ [k]: v })} />)}</section>
 }
 

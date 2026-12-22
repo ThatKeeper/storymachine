@@ -10,7 +10,12 @@ test.beforeAll(async ({ browser }) => {
   await page.goto('/')
 })
 test.afterAll(() => page.close())
-const nav = (n: string) => page.getByRole('navigation').getByRole('link', { name: n, exact: false }).click()
+const GROUP: Record<string, string> = { Escritura: 'Historia', Combate: 'Mesa', Dados: 'Mesa', Laboratorio: 'Mesa', Reglas: 'Códice' }
+const nav = async (n: string) => {
+  const main = page.getByRole('navigation', { name: 'Principal' })
+  await main.getByRole('link', { name: GROUP[n] ?? 'Mundo', exact: true }).click()
+  await main.locator('li').getByRole('link', { name: n }).click()
+}
 const btn = (n: string | RegExp) => page.getByRole('button', { name: n, exact: typeof n === 'string' })
 
 test('revisa propuestas del lore y las acepta', async () => {
@@ -106,18 +111,29 @@ test('dados, laboratorio, reglas y búsqueda', async () => {
   await page.locator('.search li button').first().click(); await expect(page.getByRole('heading', { name: 'Campeón del Acero' })).toBeVisible()
 })
 
-test('todas las pantallas cargan sin errores en los tres aspectos', async () => {
-  for (const t of ['Zafiro', 'Prisma', 'Disordia']) {
-    await page.goto('/#/ajustes'); await page.getByRole('radio', { name: new RegExp(`^${t}`) }).click()
-    for (const r of ['inicio', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude']) {
+test('razas, bestiario y genética se leen completos', async () => {
+  await page.goto('/#/razas'); await expect(page.locator('.roster li')).toHaveCount(17)
+  await page.getByRole('link', { name: /^Arachneas/ }).click()
+  await expect(page.locator('.plate')).toContainText('+3Destreza'); await expect(page.locator('.lore h2')).toContainText(['Origen y paradero actual', 'Fisionomía'])
+  await page.getByText('Redes sensoras').click(); await expect(page.locator('.build[open]')).toContainText('x3 Tela / x2 Cuero')
+  await page.goto('/#/razas/orco-goblino'); await page.getByRole('link', { name: 'Orcos', exact: true }).click(); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Orcos')
+  await page.goto('/#/bestiario'); await expect(page.locator('.beasts tbody tr')).toHaveCount(20); await expect(page.locator('.beasts td a')).toHaveCount(34)
+  await page.getByRole('group', { name: 'Doma' }).getByRole('button', { name: 'Pasiva' }).click(); await expect(page.locator('.beasts tbody th').filter({ hasText: 'Gorelith' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Golgoth' }).click(); await page.getByRole('tab', { name: 'Juvenil' }).click()
+  await page.getByRole('link', { name: 'GOLGOTH ADULTO' }).click(); await expect(page.getByRole('tab', { name: 'Adulto' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: 'Tirar Constitución: 3d20 + 15' }).click(); await expect(page.locator('.toast')).toContainText('Constitución de Golgoth')
+  await page.goto('/#/genetica'); await expect(page.locator('.scale li')).toHaveCount(38)
+  await page.getByRole('tab', { name: 'Descendencia' }).click(); await expect(page.locator('.lore')).toContainText('Maldito durante la Gestación')
+})
+
+test('todas las pantallas cargan sin errores ni desbordes', async () => {
+  const all = ['inicio', 'razas', 'razas/arachneas', 'razas/parcas', 'bestiario', 'bestiario/grifo/2', 'genetica', 'genetica/reglas', 'mundo', 'bandeja', 'cronologia', 'contradicciones', 'documentos', 'proximamente', 'escritura', 'discord', 'combate', 'dados', 'clases', 'reglas', 'laboratorio', 'claude', 'ajustes']
+  for (const [width, height] of [[1440, 900], [820, 1100], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    for (const r of all) {
       await page.goto(`/#/${r}`); await expect(page.locator('main h1').first()).toBeVisible()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${t}/${r} desborda`).toBe(true)
+      expect(await page.evaluate(() => { const m = document.querySelector('main')!; return document.documentElement.scrollWidth <= innerWidth && m.scrollWidth <= m.clientWidth }), `${width}/${r} desborda`).toBe(true)
     }
-  }
-  await page.setViewportSize({ width: 390, height: 844 })
-  for (const r of ['inicio', 'mundo', 'escritura', 'combate', 'dados', 'reglas', 'ajustes']) {
-    await page.goto(`/#/${r}`); await expect(page.locator('main h1').first()).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `móvil/${r} desborda`).toBe(true)
   }
   expect(errors).toEqual([])
 })
