@@ -67,6 +67,22 @@ export class Mundo {
         return ret;
     }
     /**
+     * Suma al mundo lo que contiene otro archivo, sin borrar nada.
+     * @param {Uint8Array | number[]} bytes
+     * @param {boolean} todo
+     * @returns {number}
+     */
+    mezclar(bytes, todo) {
+        const val2 = +todo;
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.mundo_mezclar(this.__wbg_ptr, ptr0, len0, val2);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
      * Abre un mundo guardado o, sin datos, crea uno con los documentos de Arkenadia.
      * @param {Uint8Array | number[] | null} [bytes]
      */

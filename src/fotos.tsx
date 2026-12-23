@@ -1,8 +1,9 @@
-// Fotos de cualquier entrada. Se reducen al subirlas porque el mundo entero se guarda en el navegador.
+// Fotos de cualquier entrada. Se reducen al subirlas.
 import { type FormEvent, useEffect, useState } from 'react'
 import { act, remove, type Row, save, toast, useData } from './api'
 import { change, forget, isShared, pending, unlock, url, useShared } from './compartidas'
 import { Confirm, Dialog, Field } from './ui'
+import { useStatus } from './web'
 
 const LIMIT = 560_000
 function draw(b: ImageBitmap, side: number, limit: number) {
@@ -61,7 +62,7 @@ export function CardPhoto({ of, name }: { of: string; name: string }) {
 type Shot = { id: string; image: string; thumb: string; mine: boolean; position?: number }
 /** La galería de una entrada: portada grande, miniaturas y un sitio donde soltar más. */
 export function Photos({ of, was, name }: { of: string; was?: string; name: string }) {
-  const all = isShared(of), { index, key } = useShared()
+  const all = isShared(of), { index, key } = useShared(), { shared } = useStatus()
   const a = useData<Row[]>('photo.list', { key: of }).data, b = useData<Row[]>(was && was !== of ? 'photo.list' : null, { key: was }).data
   const [busy, setBusy] = useState(false), [over, setOver] = useState(false), [open, setOpen] = useState<number>(), [ask, setAsk] = useState(false)
   const mine: Shot[] = [...(a ?? []), ...(b ?? [])].map((p) => ({ ...p, mine: true }))
@@ -78,12 +79,12 @@ export function Photos({ of, was, name }: { of: string; was?: string; name: stri
     {n > 0 && <button className="cover" aria-label={`Ampliar la portada de ${name}`} onClick={() => setOpen(0)}><img src={data[0].image} alt={`${name}, portada`} /></button>}
     <div className="shots">{data.slice(1).map((p, i) => <button key={p.id} aria-label={`Ampliar la foto ${i + 2} de ${name}`} onClick={() => setOpen(i + 1)}><img src={p.thumb} alt="" /></button>)}
       {locked ? <button onClick={() => setAsk(true)}>{label}</button> : <label className="button add">{label}<input className="hidden" type="file" accept="image/*" multiple disabled={busy} aria-label={`Añadir fotos de ${name}`} onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ''; take(l) }} /></label>}
-      {locked ? !n && <small>Hace falta la clave de las fotos.</small> : !n && <small>Elige una o varias, o arrástralas aquí.{all && ' Las verá todo el que entre.'}</small>}</div>
-    {all && mine.length > 0 && <div className="note row between only-mine"><span>{mine.length === 1 ? 'Una de estas fotos solo se ve' : `${mine.length} de estas fotos solo se ven`} en este navegador.</span><button disabled={busy} onClick={() => locked ? setAsk(true) : void run(() => publish(mine.map((p) => ({ ...p, key: of }))))}>Publicar para todos</button></div>}
+      {locked ? !n && <small>Hace falta la clave de las fotos.</small> : !n && <small>Elige una o varias, o arrástralas aquí.{(all || shared) && ' Las verá todo el que entre.'}</small>}</div>
+    {all && !shared && mine.length > 0 && <div className="note row between only-mine"><span>{mine.length === 1 ? 'Una de estas fotos solo se ve' : `${mine.length} de estas fotos solo se ven`} en este navegador.</span><button disabled={busy} onClick={() => locked ? setAsk(true) : void run(() => publish(mine.map((p) => ({ ...p, key: of }))))}>Publicar para todos</button></div>}
     {ask && <KeyDialog onClose={() => setAsk(false)} />}
     {one && at !== undefined && <Dialog title={n > 1 ? `${name}: foto ${at + 1} de ${n}` : name} onClose={() => setOpen(undefined)} wide><img className="big-shot" src={one.image} alt={`${name}, foto ${at + 1}`} />
       <div className="row between"><div className="row">{n > 1 && <><button onClick={() => setOpen((at + n - 1) % n)}>Anterior</button><button onClick={() => setOpen((at + 1) % n)}>Siguiente</button></>}</div>
-        {(one.mine || !locked) && <div className="row">{data.findIndex((x) => x.mine === one.mine) !== at && <button disabled={busy} onClick={async () => { if (await run(() => front(one))) setOpen(data.findIndex((x) => x.mine === one.mine)) }}>Usar de portada</button>}<Confirm ask={one.mine ? 'Sí, borrar la foto' : 'Sí, borrarla para todos'} onYes={() => { if (n === 1) setOpen(undefined); void run(() => drop(one)) }}>Borrar foto</Confirm></div>}</div></Dialog>}
+        {(one.mine || !locked) && <div className="row">{data.findIndex((x) => x.mine === one.mine) !== at && <button disabled={busy} onClick={async () => { if (await run(() => front(one))) setOpen(data.findIndex((x) => x.mine === one.mine)) }}>Usar de portada</button>}<Confirm ask={one.mine && !shared ? 'Sí, borrar la foto' : 'Sí, borrarla para todos'} onYes={() => { if (n === 1) setOpen(undefined); void run(() => drop(one)) }}>Borrar foto</Confirm></div>}</div></Dialog>}
   </section>
 }
 /** Para las entradas que no tienen página propia: rasgos y objetos. */
@@ -95,11 +96,11 @@ export function PhotoButton({ of, name, has }: { of: string; name: string; has: 
 
 /** En Ajustes: la clave y las fotos que aún no se han publicado. */
 export function PhotoSettings() {
-  const { key } = useShared(), covers = useData<Record<string, string>>('photo.covers').data
+  const { key } = useShared(), { shared } = useStatus(), covers = useData<Record<string, string>>('photo.covers').data
   const [left, setLeft] = useState<Awaited<ReturnType<typeof pending>>>([]), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false)
   useEffect(() => { let on = true; pending().then((l) => { if (on) setLeft(l) }, () => {}); return () => { on = false } }, [covers])
-  return <section><h2>Fotos compartidas</h2><p>Las fotos de razas, criaturas, rasgos, clases, trabajos, objetos, documentos y personajes del lore las ve todo el que entra. Las de tus personajes y fichas se quedan en este navegador.</p>
+  return <section><h2>Fotos compartidas</h2><p>Las fotos de razas, criaturas, rasgos, clases, trabajos, objetos, documentos y personajes del lore las ve todo el que entra. {shared ? 'Para cambiarlas hace falta la clave. Las de personajes y fichas también las ve todo el mundo, y las puede cambiar cualquiera.' : 'Las de tus personajes y fichas se quedan en este navegador.'}</p>
     <div className="row">{key ? <button onClick={() => { forget(); toast('Clave quitada de este navegador.') }}>Quitar la clave de este navegador</button> : <button className="primary" onClick={() => setAsk(true)}>Poner la clave</button>}
-      {key && left.length > 0 && <button className="primary" disabled={busy} onClick={async () => { setBusy(true); await publish(left); setBusy(false) }}>{busy ? 'Publicando…' : left.length === 1 ? 'Publicar una foto guardada aquí' : `Publicar ${left.length} fotos guardadas aquí`}</button>}</div>
+      {key && !shared && left.length > 0 && <button className="primary" disabled={busy} onClick={async () => { setBusy(true); await publish(left); setBusy(false) }}>{busy ? 'Publicando…' : left.length === 1 ? 'Publicar una foto guardada aquí' : `Publicar ${left.length} fotos guardadas aquí`}</button>}</div>
     {ask && <KeyDialog onClose={() => setAsk(false)} />}</section>
 }

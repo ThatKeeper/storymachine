@@ -11,6 +11,9 @@ const person = async (page: Page, n: string) => {
 const count = async (page: Page, n: number) => { await page.goto('/#/mundo'); await expect(page.locator('.forum > li')).toHaveCount(n) }
 
 test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ page, context, browser }) => {
+  // Sin base de datos conectada, cada navegador tiene su mundo.
+  const alone = [{ name: 'mundo', value: 'sin-base', url: 'http://127.0.0.1:4173' }]
+  await context.addCookies(alone)
   await person(page, 'Aria')
   await page.close()
   const p2 = await context.newPage()
@@ -23,7 +26,7 @@ test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ p
   expect(readFileSync(await z.path()).toString('latin1')).toContain('Mundo/personaje/Aria.md')
 
   // En otro navegador, sin datos: se abre el archivo y luego se vuelve a la copia anterior.
-  const other = await (await browser.newContext({ baseURL: 'http://127.0.0.1:4173' })).newPage()
+  const ctx = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' }); await ctx.addCookies(alone); const other = await ctx.newPage()
   await person(other, 'Borin'); await person(other, 'Celia')
   await other.goto('/#/ajustes'); await expect(other.getByRole('heading', { name: 'Ajustes y copias' })).toBeVisible()
   const open = async (f: { name: string; mimeType: string; buffer: Buffer }) => {
@@ -42,13 +45,6 @@ test('el mundo sobrevive al cierre, se descarga y se vuelve a abrir', async ({ p
   await other.getByRole('button', { name: 'Sustituir el mundo actual por esta copia' }).click()
   await expect(other.locator('.toast:not(.ghost)')).toContainText('Mundo restaurado')
   await count(other, 2)
-})
-
-test('una segunda pestaña avisa en vez de pisar el mundo', async ({ page, context }) => {
-  await person(page, 'Aria')
-  const second = await context.newPage()
-  await second.goto('/#/mundo')
-  await expect(second.locator('main')).toContainText('abierta en otra pestaña', { timeout: 10_000 })
 })
 
 test('Claude: copiar la consulta y pegar la respuesta', async ({ page }) => {

@@ -2,6 +2,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { Component, lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { act, flushAll, unsaved, onBus, type Row, toast, useData } from './api'
 import { Empty, go, Load } from './ui'
+import { useStatus } from './web'
 import { morph, useLeave } from './motion'
 import { Home } from './views/Home'
 import { Contradictions, Documents, Inbox, Soon, Timeline } from './views/Canon'
@@ -20,6 +21,11 @@ import { Claude, Settings } from './views/System'
 const WorldMap = lazy(() => import('./views/WorldMap'))
 const MapView = (p: { id?: string; sub?: string }) => <Suspense fallback={<div className="page"><Load /></div>}><WorldMap {...p} /></Suspense>
 
+/** Solo aparece cuando algo no ha podido subirse. */
+function Sync() {
+  const { shared, pending, error } = useStatus()
+  return error && (shared || pending > 0) ? <a className="sync" role="status" href="#/ajustes" title={error}>{pending > 0 ? 'Sin subir' : 'Sin conexión'}</a> : null
+}
 type View = (p: { id?: string; sub?: string }) => ReactNode
 const NAV: { name: string; items: [string, string, View][] }[] = [
   { name: 'Inicio', items: [['inicio', 'Inicio', Home]] },
@@ -82,7 +88,7 @@ export function App() {
     <a className="skip" href="#contenido" onClick={(e) => { e.preventDefault(); document.getElementById('contenido')?.focus() }}>Ir al contenido</a>
     <nav aria-label="Principal">
       <button className="brand" onClick={() => go('inicio')}>Arkenadia</button>
-      <button className="find" onClick={() => setFind(true)}>Buscar <kbd>Ctrl K</kbd></button>
+      <Sync /><button className="find" onClick={() => setFind(true)}>Buscar <kbd>Ctrl K</kbd></button>
       <div className="groups">{NAV.map((g) => { const on = g.items.some(([k]) => k === key); return <div key={g.name} className="group" data-on={on}>
         <a className="group-name" href={`#/${g.items[0][0]}`} aria-current={on ? 'true' : undefined}>{g.name}{on && <i className="mark" />}</a>
         <ul hidden={!on || g.items.length < 2}>{g.items.map(([k, t]) => <li key={k}><a href={`#/${k}`} aria-current={k === key ? 'page' : undefined}>{t}{badge[k] ? <span className="count">{badge[k]}</span> : null}</a></li>)}</ul></div> })}</div>

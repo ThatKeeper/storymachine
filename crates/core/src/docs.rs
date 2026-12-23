@@ -60,7 +60,8 @@ pub fn seed(conn: &mut Connection) -> Res<bool> {
     }
     // La carga inicial es el punto de partida: no se ofrece como algo que deshacer.
     op.conn().execute("DELETE FROM audit WHERE op_id=?1", [&op.id])?;
-    store::meta_set(op.conn(), "semilla", &json!({"version": EDITION, "fecha": store::now()}))?;
+    store::meta_set(op.conn(), "semilla", &json!({"version": EDITION, "fecha": store::now(), "nuevo": had.is_none()}))?;
+    op.conn().execute("DELETE FROM meta WHERE key='ids'", [])?;
     op.commit()?;
     Ok(true)
 }

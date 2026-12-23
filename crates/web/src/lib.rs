@@ -17,6 +17,8 @@ impl Mundo {
     }
     /// Contenido completo del archivo `.arkenadia`.
     pub fn bytes(&self) -> Result<Vec<u8>, JsError> { js(self.0.to_bytes()) }
+    /// Suma al mundo lo que contiene otro archivo, sin borrar nada.
+    pub fn mezclar(&self, bytes: &[u8], todo: bool) -> Result<u32, JsError> { js(sm_core::sync::merge(&self.0.lock(), bytes, todo)).map(|n| n as u32) }
     /// Cambia cada vez que se escribe algo.
     pub fn cambios(&self) -> f64 { self.0.changes() as f64 }
     /// Notas en Markdown: lista JSON de `[ruta, texto]`.

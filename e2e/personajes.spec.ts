@@ -153,7 +153,8 @@ test('las fotos de las entradas las ve todo el que entra y solo la clave las cam
   await page.goto('/#/razas/arachneas'); await page.locator('.cover').click(); await page.getByRole('button', { name: 'Borrar foto' }).click(); await page.getByRole('button', { name: 'Sí, borrarla para todos' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click(); await expect(page.locator('.photos img')).toHaveCount(1)
 })
 
-test('las fotos guardadas antes en el navegador se publican, y las propias se quedan', async ({ page }) => {
+test('sin base de datos, las fotos del navegador se publican y las propias se quedan', async ({ page, context }) => {
+  await context.addCookies([{ name: 'mundo', value: 'sin-base', url: 'http://127.0.0.1:4173' }])
   await page.goto('/#/bandeja'); await page.getByLabel('Seleccionar todo').check(); await page.getByRole('button', { name: 'Aceptar como canon' }).click()
   await page.goto('/#/personajes'); const lore = page.locator('.lore-cast .post').first(), name = await lore.locator('strong').innerText(); await lore.click(); await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
   // Se pasa a propio, se le pone una foto local y se devuelve al lore: como quedó quien subió fotos antes de compartirlas.

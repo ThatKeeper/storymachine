@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { act, remove, type Row, save, toast, useData, useDraft } from '../api'
+import { act, call, flushAll, remove, type Row, save, toast, useData, useDraft } from '../api'
 import { type Held, jobRow, jobText } from '../catalogo'
 import { seal, stale } from '../equipo'
 import { fold, ORDER, type Race } from '../codice'
@@ -146,8 +146,11 @@ function Character({ id, tab = 'hoja' }: { id: string; tab?: string }) {
   const at = TABS.some(([k]) => k === tab) ? tab : 'hoja', cls = [...new Set<string>(view?.owned.map((t: Row) => t.class_name) ?? [])]
   const setFace = (image: string) => image ? void save('portraits', { ...(face[0] ? { id: face[0].id } : { character_id: id }), image }, `Retrato de ${e.name}`) : void remove('portraits', face[0].id, `Quitar retrato de ${e.name}`)
   const discord = async () => {
-    const title = `Ficha de ${e.name}`, old = (await act<Row[]>('list', { table: 'discord_posts', where: { title } }))?.[0]
-    const r = await act('discord.save', { ...(old ? { id: old.id } : {}), title, content: discordSheet(e, p, view) }, 'Ficha repartida en mensajes.')
+    // Lo que se ve puede ir un instante por detrás de lo que se acaba de escribir.
+    await flushAll()
+    const [now, [me], [about]] = await Promise.all([call<Row>('sheet.view', { id: sid }), call<Row[]>('list', { table: 'entities', where: { id } }), call<Row[]>('list', { table: 'profiles', where: { character_id: id } })])
+    const title = `Ficha de ${me.name}`, old = (await act<Row[]>('list', { table: 'discord_posts', where: { title } }))?.[0]
+    const r = await act('discord.save', { ...(old ? { id: old.id } : {}), title, content: discordSheet(me, about, now) }, 'Ficha repartida en mensajes.')
     if (r) go(`discord/${r.id}`)
   }
   return <div className={`page hero-page on-${at}`}>

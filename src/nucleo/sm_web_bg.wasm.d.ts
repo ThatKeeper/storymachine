@@ -5,6 +5,7 @@ export const __wbg_mundo_free: (a: number, b: number) => void;
 export const mundo_bytes: (a: number) => [number, number, number, number];
 export const mundo_call: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const mundo_cambios: (a: number) => number;
+export const mundo_mezclar: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const mundo_new: (a: number, b: number) => [number, number, number];
 export const mundo_notas: (a: number) => [number, number, number, number];
 export const rust_sqlite_wasm_abort: () => void;

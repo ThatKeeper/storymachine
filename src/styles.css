@@ -300,3 +300,4 @@ main[data-vista=mapa] { overflow: hidden; scrollbar-gutter: auto; } .map-wrap { 
 .crop { display: block; position: relative; overflow: hidden; aspect-ratio: 16 / 9; background-repeat: no-repeat; background-color: #a88a62; } .crop i { position: absolute; width: .8rem; height: .8rem; margin: -.4rem; rotate: 45deg; background: var(--accent); border: 2px solid #000; }
 .on-map { margin: 0 0 1.4rem; } .on-map h2 { margin-bottom: .6rem; } .on-map .crop { max-width: 34rem; } .on-map > a:first-of-type:not(.button) { display: block; max-width: 34rem; }
 .post > .crop { order: -2; width: calc(100% + 2.4rem); margin: -1.1rem -1.2rem .5rem; aspect-ratio: 16 / 10; border-bottom: 1px solid var(--line); } .post:has(> .crop) { overflow: hidden; }
+.sync { margin-left: auto; padding: .3rem .7rem; font-size: .85rem; color: var(--accent); border: 1px solid var(--edge); text-decoration: none; }

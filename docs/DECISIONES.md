@@ -14,8 +14,8 @@
 - **D-06** Las fichas y documentos marcados como privados no se envían a Claude.
 - **D-08** Los avisos (requisitos, continuidad, puntos de más) informan, no bloquean.
 
-- **D-11** La aplicación principal es una web en Vercel. El núcleo corre en el navegador y el mundo se guarda en IndexedDB; el servidor solo entrega la aplicación. No hay sincronización entre equipos.
-- **D-12** La web y los documentos incluidos son públicos, sin contraseña. Lo que cada persona escribe se queda en su navegador.
+- **D-11** La aplicación principal es una web en Vercel. El núcleo corre en el navegador y el mundo se guarda en IndexedDB; el servidor solo entrega la aplicación. No hay sincronización entre equipos. (Cambiado por D-30.)
+- **D-12** La web y los documentos incluidos son públicos, sin contraseña. Lo que cada persona escribe se queda en su navegador. (Cambiado por D-30.)
 - **D-13** En la web, Claude se usa copiando y pegando en claude.ai, porque una web no puede acceder a Claude Code.
 - **D-14** Razas, bestiario y genética se leen de los documentos copiados del vault, sin reescribirlos. Los mundos ya creados reciben los documentos que les falten, sin tocar lo demás.
 - **D-15** Un solo aspecto, negro y oro, con la estructura de Prisma. Se retiraron Zafiro y Disordia.
@@ -28,12 +28,13 @@
 - **D-21** Lo obtenido (objetos, escaramuzas, magias, réquiems) vive con la hoja. El catálogo se lee de los documentos. Los huecos y cargas usan la estadística con sus bonos.
 - **D-22** (autor) Excepción a D-08, estas dos sí bloquean: las clases principales solo se toman en los niveles 0, 5, 10, 15 y 20, una por nivel, y una subclase exige tener su clase principal. La principal de una subclase es la de su primera estadística. Lo guardado antes se conserva con aviso.
 - **D-23** (autor) Cualquier entrada admite fotos.
-- **D-24** (autor) Las fotos de lo que sale de los documentos se guardan en un almacén de Vercel y las ve todo el que entra. Cambiarlas exige una clave (`CLAVE_FOTOS`), porque la web es pública. Las de personajes y fichas propias se quedan en el navegador de cada uno.
+- **D-24** (autor) Las fotos de lo que sale de los documentos se guardan en un almacén de Vercel y las ve todo el que entra. Cambiarlas exige una clave (`CLAVE_FOTOS`), porque la web es pública. Las de personajes y fichas propias se quedan en el navegador de cada uno. (Lo último, cambiado por D-30.)
 - **D-25** (autor) El equipo se añade pegando la ficha de Discord o con un asistente. Lo que siempre se aplica («+1d5 a carisma», «+10 de vida») se suma solo; lo que depende de la situación se muestra y se aplica a mano. Los límites de armas, escudos y ranuras avisan, no bloquean.
 - **D-26** (autor) Los dados iguales se juntan (1d5+3+1d5 se escribe y se tira como 2d5+3) y las pasivas de clase que siempre se aplican entran en el dado: Guerrero, Vanguardia y Dominio Arcano (Arconte T4). Se leen del texto de la clase. Las que dependen de la situación se listan, no se suman.
 - **D-27** (autor) La Constitución que da lo puesto no suma vida, solo defensa; sí la suman la base, raza, clases y genética, y los efectos que dicen «vida máxima». La calidad de una pieza importada puede ir a la estadística que se elija.
 - **D-28** (autor) El laboratorio enfrenta dos bandos de personajes y criaturas, hasta 16 en total. Cada criatura pelea en autocacería (1d2 al empezar su turno: 1, su ataque físico; 2, Arcano; las habilidades, en cuanto le sirven) o en modo normal, eligiendo lo que más le conviene. Los personajes siempre eligen lo más estratégico. Las habilidades se leen de su texto; cada una enseña lo que se entendió y se puede quitar.
 - **D-29** (autor) El Mapa del Mundo Conocido de `ThatKeeper/DnD-tools` vive dentro de la aplicación (`src/mapa`), sin su rastreador de combate. Cada nombre del mapa es un lugar con ficha: nombre, sitio y tipo son los mismos en los dos lados. Las tres notas al margen («¡No navegar!» y compañía) no son lugares. Los nombres entran como canon por ser del autor, sin resumen: el mapa no dice nada más de ellos. Marcadores, rutas y etiquetas se guardan con el mundo y van en sus copias.
+- **D-30** (autor) Hay un solo mundo para todos, en una base Postgres conectada en Vercel. Cualquiera que entra lee, crea, cambia y borra, sin clave; las fotos de los documentos conservan la suya. Se fusiona campo a campo y gana lo último que llega. Los datos antiguos de cada navegador se suben solos y nunca pisan lo que ya hay. Lo borrado queda marcado en la base, no eliminado.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -63,4 +64,4 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Carnífice (segundo objetivo), Sísmico (área), Temporal, Ácido y el crítico Radiante aparecen como nota en el registro.
 
 ## Aplazado
-Economía, civilizaciones, colaboración, grafo, campañas y cifrado del archivo.
+Economía, civilizaciones, grafo, campañas y cifrado del archivo.

@@ -468,7 +468,7 @@ fn un_mundo_de_la_version_uno_se_actualiza_y_conserva_su_historial() {
     let me = t.person("Aria");
     let id = t.ok("sheet.create", json!({"character_id": me}));
     t.save("sheets", json!({"id": id, "level": 3}));
-    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
+    t.app.lock().execute_batch("DROP TABLE pending; DROP TABLE map_items; DROP TABLE photo_files; DROP TABLE photos; DROP TABLE block_links; DROP TABLE blocks; DROP TABLE portraits;
         ALTER TABLE sheets DROP COLUMN race_json; ALTER TABLE sheets DROP COLUMN genes_json; ALTER TABLE sheets DROP COLUMN items_json; ALTER TABLE sheets DROP COLUMN bag; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; DELETE FROM entities WHERE id LIKE 'mapa-%'; ALTER TABLE entities DROP COLUMN map_json; ALTER TABLE entities DROP COLUMN lore;
         UPDATE audit SET before_json=json_remove(before_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json'), after_json=json_remove(after_json,'$.race_json','$.genes_json','$.items_json','$.bag','$.powers_json','$.gear_json') WHERE tbl='sheets';
         PRAGMA user_version=1;").unwrap();
@@ -518,7 +518,7 @@ fn los_personajes_del_lore_se_distinguen_y_los_objetos_puestos_suman_aparte() {
     assert_eq!((&who(&id)["lore"], &who(&json!(me))["lore"]), (&json!(1), &json!(0)));
     assert!(!t.ok("home", json!({}))["characters"].as_array().unwrap().iter().any(|c| c["id"] == id));
     // Un mundo anterior a esta versión reconoce los suyos al abrirse.
-    t.app.lock().execute_batch("DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; DELETE FROM entities WHERE id LIKE 'mapa-%'; ALTER TABLE entities DROP COLUMN map_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
+    t.app.lock().execute_batch("DROP TABLE pending; DROP TABLE map_items; DROP TABLE photo_files; DROP TABLE photos; ALTER TABLE sheets DROP COLUMN powers_json; ALTER TABLE sheets DROP COLUMN gear_json; ALTER TABLE profiles DROP COLUMN jobs_json; DELETE FROM entities WHERE id LIKE 'mapa-%'; ALTER TABLE entities DROP COLUMN map_json; ALTER TABLE entities DROP COLUMN lore; PRAGMA user_version=2;").unwrap();
     let app = sm_core::App::from_bytes(Some(&t.app.to_bytes().unwrap())).unwrap();
     let all = app.call("list", &json!({"table": "entities"})).unwrap();
     assert_eq!(all.as_array().unwrap().iter().filter(|e| e["lore"] == 1).map(|e| e["id"].clone()).collect::<Vec<_>>(), vec![id]);
@@ -633,7 +633,7 @@ fn los_lugares_del_mapa_tienen_ficha_y_respetan_las_del_autor() {
     assert!(t.ok("search", json!({"q": "quizu"})).to_string().contains("Quizu"));
     // Un mundo anterior donde el autor ya escribió «fenrir» conserva su texto y gana el sitio.
     let old = T::new();
-    old.app.lock().execute_batch("DELETE FROM entities; DELETE FROM search; ALTER TABLE entities DROP COLUMN map_json; INSERT INTO entities(id,kind,name,summary) VALUES('mio','lugar','FENRIR','Mi texto'),('p','personaje','Creta',''); PRAGMA user_version=5;").unwrap();
+    old.app.lock().execute_batch("DROP TABLE pending; DROP TABLE map_items; DELETE FROM entities; DELETE FROM search; ALTER TABLE entities DROP COLUMN map_json; INSERT INTO entities(id,kind,name,summary) VALUES('mio','lugar','FENRIR','Mi texto'),('p','personaje','Creta',''); PRAGMA user_version=5;").unwrap();
     let app = App::from_bytes(Some(&old.app.to_bytes().unwrap())).unwrap();
     let all = app.call("list", &json!({"table": "entities"})).unwrap();
     let all = all.as_array().unwrap();

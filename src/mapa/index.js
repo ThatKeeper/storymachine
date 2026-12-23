@@ -6,20 +6,20 @@ import { clearHistory } from '@/features/history';
 import { getLabelById } from '@/features/labels';
 import { flyTo } from '@/features/navigation';
 import { host, labelOf, pushPlaces, syncPlaces } from '@/host';
-import { flushUserData, loadUserData } from '@/services/storage';
+import { flushUserData, loadUserData, sanitizeUserData } from '@/services/storage';
 import { loop, session, viewport } from '@/state';
 import { renderCategoryList, renderMarkerList, renderRouteList } from '@/ui/lists';
 import { requestRedraw } from '@/ui/loop';
 import { setTool } from '@/ui/panels';
 import { on, root } from '@/utils';
 
-let started = false, last = '';
+let started = false, last = '', saving = 0;
 const waiting = [];
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushUserData(); });
 
 /** Pone el mapa en `box` con los datos del mundo. Devuelve cómo quitarlo. */
 export function mount(box, { data, places, save, onPlaces, onTap, onPlace }) {
-  Object.assign(host, { onPlaces, onTap, onPlace, save: (d) => { last = JSON.stringify(d); save(d); } });
+  Object.assign(host, { onPlaces, onTap, onPlace, save: async (d) => { const was = JSON.parse(last || 'null'); last = JSON.stringify(d); saving++; try { await save(d, was); } finally { saving--; } } });
   box.append(root);
   const text = JSON.stringify(data);
   if (!started) {
@@ -30,18 +30,28 @@ export function mount(box, { data, places, save, onPlaces, onTap, onPlace }) {
     root.innerHTML = markup;
     startApp();
     on('userdata:changed', pushPlaces);
-  } else if (text !== last) {
-    // Se abrió otro mundo o una copia: lo del mapa va con él.
-    last = text;
-    host.data = data;
-    loadUserData();
-    clearHistory();
-    renderMarkerList();
-    renderCategoryList();
-    renderRouteList();
-  }
+  } else setData(data);
   setPlaces(places);
   return () => { flushUserData(); setTool(null); host.placing = null; root.remove(); };
+}
+/** Mismo contenido, venga en el orden que venga. */
+function gist(d) {
+  const s = sanitizeUserData(d), by = (a, b) => (String(a.id) < String(b.id) ? -1 : 1);
+  const plain = (v) => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.keys(v).sort().map((k) => [k, plain(v[k])]) : v);
+  return JSON.stringify(plain({ ...s, nid: 0, markers: s.markers.sort(by), labels: { edits: s.labels.edits, custom: s.labels.custom.sort(by), nid: 0 } }));
+}
+/** Lo que otra persona o pestaña cambió en el mapa. Lo que se esté guardando aquí va primero. */
+export function setData(data) {
+  if (saving || flushUserData() || gist(data) === gist(JSON.parse(last || 'null'))) return false;
+  last = JSON.stringify(data);
+  host.data = data;
+  loadUserData();
+  clearHistory();
+  renderMarkerList();
+  renderCategoryList();
+  renderRouteList();
+  requestRedraw();
+  return true;
 }
 export function setPlaces(places) { if (syncPlaces(places)) requestRedraw(); }
 /** Espera a que toque el mapa para situar un lugar; null lo cancela. */

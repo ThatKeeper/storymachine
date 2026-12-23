@@ -93,7 +93,7 @@ export function discordSheet(e: Row, p: Row | undefined, v: Row): string {
   ].join('\n\n')
 }
 
-/** Recorta la imagen a retrato y la reduce: el mundo entero se guarda en el navegador. */
+/** Recorta la imagen a retrato y la reduce. */
 export async function portrait(file: File): Promise<string> {
   const b = await createImageBitmap(file).catch(() => { throw new Error('No se pudo leer esa imagen. Prueba con JPG, PNG o WebP.') })
   const W = 480, H = 600, k = Math.max(W / b.width, H / b.height), c = document.createElement('canvas')

@@ -1,5 +1,6 @@
 // src/utils/index.js
 export { byId, root } from './byId';
+export { freshId, textId } from './freshId';
 export { clamp } from './clamp';
 export { createEl } from './createEl';
 export { createRng } from './createRng';

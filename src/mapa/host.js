@@ -2,7 +2,7 @@
 // Cada lugar del mundo con sitio en el mapa manda sobre su etiqueta: nombre, posición y tipo son los de su ficha.
 import { LABELS, WORLD_HEIGHT, WORLD_WIDTH } from '@/config';
 import { session } from '@/state';
-import { deepClone } from '@/utils';
+import { deepClone, textId } from '@/utils';
 
 export const host = {
   /** Datos guardados del mapa (marcadores, ruta, categorías y etiquetas). */
@@ -37,7 +37,7 @@ export function syncPlaces(places) {
       linked.set(id, p);
     } else {
       let c = labels.custom.find((x) => x.lugar === p.id);
-      if (!c) labels.custom.push((c = { id: 'c' + labels.nid++, lugar: p.id, tam: 1, rot: 0 }));
+      if (!c) labels.custom.push((c = { id: 'c' + textId(p.id), lugar: p.id, tam: 1, rot: 0 }));
       Object.assign(c, want);
       linked.set(c.id, p);
     }

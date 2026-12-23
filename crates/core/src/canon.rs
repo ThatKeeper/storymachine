@@ -34,6 +34,8 @@ pub fn accept(op: &Op, id: &str, status: &str, payload: Option<&Value>) -> Res<S
     let tbl = match p["kind"].as_str() { Some("entidad") => "entities", Some("evento") => "events", _ => "facts" };
     // Un personaje sacado de los documentos es de lore: no lleva hoja ni trama.
     if tbl == "entities" { row["lore"] = json!((p["origin"] == "documento" && row["kind"] == "personaje") as i64); }
+    // Lo de los documentos es la misma ficha la acepte quien la acepte.
+    if p["origin"] == "documento" { row["id"] = json!(crate::sync::stable("aplicada", id)); }
     let new = op.put(tbl, row)?;
     op.put("proposals", json!({"id": id, "state": "aceptada", "applied_id": new}))?;
     Ok(new)

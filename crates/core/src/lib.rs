@@ -8,6 +8,7 @@ pub mod dice;
 pub mod docs;
 pub mod rules;
 pub mod store;
+pub mod sync;
 pub mod text;
 
 use rusqlite::Connection;
@@ -50,6 +51,8 @@ impl App {
         std::fs::create_dir_all(dir)?;
         let mut conn = store::open(&dir.join(DB))?;
         docs::seed(&mut conn)?;
+        sync::settle(&conn)?;
+        sync::map_split(&conn)?;
         let app = App { dir: dir.into(), conn: Mutex::new(conn) };
         backup::daily(&app)?;
         Ok(app)
@@ -58,6 +61,10 @@ impl App {
     pub fn from_bytes(bytes: Option<&[u8]>) -> Res<Self> {
         let mut conn = store::open_bytes(bytes)?;
         docs::seed(&mut conn)?;
+        sync::settle(&conn)?;
+        if bytes.is_none() { sync::remember(&mut conn)?; }
+        sync::map_split(&conn)?;
+        sync::watch(&conn)?;
         Ok(App { dir: PathBuf::new(), conn: Mutex::new(conn) })
     }
     pub fn to_bytes(&self) -> Res<Vec<u8>> { Ok(self.lock().serialize("main")?.to_vec()) }
@@ -257,8 +264,9 @@ impl App {
             "discord.split" => json!(text::split_message(s(a, "text")?, 2000)),
             "discord.save" => discord_save(&mut c, a)?,
             // Marcadores, rutas y etiquetas del mapa: viajan con el mundo y sus copias.
-            "map.get" => store::meta_get(&c, "mapa")?.unwrap_or(Value::Null),
-            "map.save" => { if !a["data"].is_object() || a["data"].to_string().len() > 4_000_000 { return err("Los datos del mapa no son válidos."); } store::meta_set(&c, "mapa", &a["data"])?; Value::Null }
+            "map.get" => sync::map_get(&c)?,
+            "map.save" => { if !a["data"].is_object() || a["data"].to_string().len() > 4_000_000 { return err("Los datos del mapa no son válidos."); } sync::map_save(&c, &a["data"], &a["base"])?; Value::Null }
+            _ if cmd.starts_with("sync.") => sync::call(&c, &cmd[5..], a)?,
             "ai.status" => ai::status(&c)?,
             "ai.settings" => { ai::save_settings(&c, &a["settings"])?; ai::status(&c)? }
             #[cfg(not(target_arch = "wasm32"))]
@@ -274,7 +282,8 @@ impl App {
     }
 }
 
-fn picture(v: &Value) -> bool { v.as_str().is_some_and(|x| x.len() <= 600_000 && ["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) }
+/// Una imagen incrustada, o la dirección de una que ya está en la base compartida.
+fn picture(v: &Value) -> bool { v.as_str().is_some_and(|x| x.len() <= 600_000 && ["/api/archivo?id=", "data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().any(|p| x.starts_with(p))) }
 
 /// Comprobaciones que la base de datos no puede expresar.
 fn validate(c: &Connection, t: &str, row: &Value) -> Res<()> {

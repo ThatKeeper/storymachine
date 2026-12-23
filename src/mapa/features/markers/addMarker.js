@@ -1,5 +1,6 @@
 // @ts-check
 // src/features/markers/addMarker.js
+import { freshId } from '@/utils';
 import { FALLBACK_CATEGORY_ID } from '@/config';
 import { isCategoryHidden, setCategoryHidden } from '@/features/categories';
 import { updateUserData } from '@/features/history';
@@ -21,7 +22,7 @@ export function addMarker(x, y, categoryId) {
     cats.find((c) => c.id === FALLBACK_CATEGORY_ID) ||
     cats[0];
   const now = Date.now();
-  const id = session.userData.nid;
+  const id = freshId();
   updateUserData('Marcador creado', ['markers', 'nid'], (d) => {
     d.markers.push({
       id,
@@ -36,7 +37,6 @@ export function addMarker(x, y, categoryId) {
       creado: now,
       actualizado: now,
     });
-    d.nid = id + 1;
   });
   if (isCategoryHidden(cat.id)) setCategoryHidden(cat.id, false);
   return /** @type {import('../../types').Marker} */ (session.userData.markers.find((m) => m.id === id));

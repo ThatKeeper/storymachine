@@ -1,6 +1,6 @@
 # STORYMACHINE (nombre provisional)
 
-Página web de Arkenadia: razas, bestiario, genética, clases y reglas, con herramientas para escribir y dirigir partidas. Es pública en [storymachine-iota.vercel.app](https://storymachine-iota.vercel.app). El mundo se guarda en tu navegador, no en un servidor, y se puede descargar como un único archivo `.arkenadia`.
+Página web de Arkenadia: razas, bestiario, genética, clases y reglas, con herramientas para escribir y dirigir partidas. Es pública en [storymachine-iota.vercel.app](https://storymachine-iota.vercel.app). El mundo es uno solo, compartido por todos los que entran, y se puede descargar como un único archivo `.arkenadia`.
 
 ## Publicar en Vercel
 
@@ -25,17 +25,19 @@ Después, cada cambio en `main` se publica solo.
 Todas las entradas admiten varias fotos; la primera es la portada y sale en su tarjeta. Se reducen al subirlas.
 
 - **Compartidas:** razas, criaturas, rasgos, clases, trabajos, objetos, documentos y personajes del lore. Las ve todo el que entra; para cambiarlas hace falta la clave. Se guardan en Vercel Blob (`api/fotos.js`, lógica en `servidor/`) y necesitan las variables `BLOB_READ_WRITE_TOKEN` y `CLAVE_FOTOS`.
-- **Propias:** las de tus personajes y fichas se quedan en tu mundo, en este navegador.
+- **Propias:** las de tus personajes y fichas van con el mundo compartido, sin clave.
 
 En desarrollo se usa un almacén en memoria con la clave `clave-de-prueba`.
 
 ## Tus datos
 
 - El mapa interactivo (Mundo, **Mapa**) guarda marcadores, rutas y etiquetas dentro de tu mundo, así que van en el archivo descargado.
-- Quien visita la web ve los documentos incluidos, nunca tu mundo: cada navegador tiene el suyo.
-- Para pasar tu mundo de un navegador a otro: Ajustes, **Descargar mundo**, y allí **Elegir archivo para abrir**.
-- Descárgalo con frecuencia: borrar los datos del navegador borra también el mundo y sus copias.
-- Solo puede estar abierta en una pestaña a la vez.
+- Todo lo que se crea, cambia o borra lo ve cualquiera que entre, en unos segundos. Cualquiera puede cambiarlo: no hay cuentas ni contraseña.
+- Lo que un navegador tuviera guardado de antes se sube solo al entrar. Si algo ya existe en la base, manda lo que hay en ella.
+- Sin conexión se puede seguir trabajando: se sube al volver. Se puede abrir en varias pestañas.
+- Las copias, el historial y las preferencias son de cada navegador.
+- Copia propia: Ajustes, **Descargar mundo**. Al abrir un archivo, lo que contiene se añade al mundo de todos.
+- La base es un Postgres (Neon) conectado al proyecto en Vercel, en **Storage**; deja su dirección en `DATABASE_URL`. Sin ella, cada navegador guarda su propio mundo y lo sube en cuanto exista.
 
 ## Claude
 

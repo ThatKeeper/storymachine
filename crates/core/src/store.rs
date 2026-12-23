@@ -4,7 +4,7 @@ use crate::{err, Res};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql"), include_str!("../migrations/004_fotos.sql"), include_str!("../migrations/005_equipo.sql"), include_str!("../migrations/006_mapa.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_inicial.sql"), include_str!("../migrations/002_personajes.sql"), include_str!("../migrations/003_obtenido.sql"), include_str!("../migrations/004_fotos.sql"), include_str!("../migrations/005_equipo.sql"), include_str!("../migrations/006_mapa.sql"), include_str!("../migrations/007_compartido.sql")];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// Tablas que la interfaz puede leer y escribir de forma genérica.
@@ -146,14 +146,14 @@ fn raw_put(conn: &Connection, tbl: &str, row: &Value) -> Res<()> {
         .execute(params_from_iter(args))?;
     index(conn, tbl, row["id"].as_str().unwrap())
 }
-fn raw_del(conn: &Connection, tbl: &str, id: &str) -> Res<()> {
+pub fn raw_del(conn: &Connection, tbl: &str, id: &str) -> Res<()> {
     conn.execute(&format!("DELETE FROM {tbl} WHERE id=?1"), [id])?;
     conn.execute("DELETE FROM search WHERE tbl=?1 AND ref=?2", [tbl, id])?;
     Ok(())
 }
 
 /// Mantiene el índice de búsqueda al día.
-fn index(conn: &Connection, tbl: &str, id: &str) -> Res<()> {
+pub fn index(conn: &Connection, tbl: &str, id: &str) -> Res<()> {
     let sql = match tbl {
         "sections" => "SELECT heading, body FROM sections WHERE id=?1",
         "entities" => "SELECT name || ' ' || aliases_json, summary || ' ' || notes FROM entities WHERE id=?1",
@@ -187,10 +187,13 @@ impl<'a> Op<'a> {
     /// Crea o modifica una fila. Los campos ausentes conservan su valor.
     pub fn put(&self, tbl: &str, row: Value) -> Res<String> {
         let mut patch = match row { Value::Object(m) => m, _ => return err("Datos no válidos.") };
-        let id = patch.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(new_id);
+        let given = patch.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from);
+        let fresh = given.is_none();
+        let id = given.or_else(|| crate::sync::natural(tbl, &patch)).unwrap_or_else(new_id);
         patch.insert("id".into(), json!(id));
         let cols = columns(&self.tx, tbl)?;
         let before = get(&self.tx, tbl, &id)?;
+        if fresh && before.is_some() { return err("Ya existe un elemento igual."); }
         let has = |c: &str| cols.iter().any(|x| x == c);
         if has("updated_at") { patch.insert("updated_at".into(), json!(now())); }
         if before.is_none() {
@@ -232,6 +235,8 @@ pub fn history(conn: &Connection, limit: i64) -> Res<Vec<Value>> {
 }
 
 /// Deshace una operación completa. Se niega si algo cambió después, para no pisar trabajo posterior.
+/// Una imagen que al compartirse pasó de estar incrustada a ser un enlace sigue siendo la misma.
+fn moved(was: &Value, now: &Value) -> bool { was.as_str().is_some_and(|x| x.starts_with("data:")) && now.as_str().is_some_and(|x| x.starts_with("/api/archivo?id=")) }
 pub fn undo(conn: &mut Connection, op_id: Option<&str>) -> Res<String> {
     let op: Option<(String, String)> = match op_id {
         Some(o) => conn.query_row("SELECT op_id,label FROM audit WHERE op_id=?1 AND undone=0 LIMIT 1", [o], |r| Ok((r.get(0)?, r.get(1)?))).optional()?,
@@ -246,7 +251,7 @@ pub fn undo(conn: &mut Connection, op_id: Option<&str>) -> Res<String> {
         let (t, id) = (r["tbl"].as_str().unwrap(), r["row_id"].as_str().unwrap());
         // Se comparan los campos que existían entonces: una versión posterior puede haber añadido columnas.
         let now = get(&tx, t, id)?;
-        let same = match (&now, r["after_json"].as_object()) { (None, None) => true, (Some(n), Some(a)) => a.iter().all(|(k, v)| n[k.as_str()] == *v), _ => false };
+        let same = match (&now, r["after_json"].as_object()) { (None, None) => true, (Some(n), Some(a)) => a.iter().all(|(k, v)| n[k.as_str()] == *v || moved(v, &n[k.as_str()])), _ => false };
         if !same {
             return err(format!("«{label}» no se puede deshacer: hay cambios posteriores sobre lo mismo. Deshaz antes esos cambios."));
         }

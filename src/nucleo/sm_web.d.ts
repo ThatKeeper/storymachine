@@ -14,6 +14,10 @@ export class Mundo {
      */
     cambios(): number;
     /**
+     * Suma al mundo lo que contiene otro archivo, sin borrar nada.
+     */
+    mezclar(bytes: Uint8Array | number[], todo: boolean): number;
+    /**
      * Abre un mundo guardado o, sin datos, crea uno con los documentos de Arkenadia.
      */
     constructor(bytes?: Uint8Array | number[] | null);
@@ -31,6 +35,7 @@ export interface InitOutput {
     readonly mundo_bytes: (a: number) => [number, number, number, number];
     readonly mundo_call: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly mundo_cambios: (a: number) => number;
+    readonly mundo_mezclar: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly mundo_new: (a: number, b: number) => [number, number, number];
     readonly mundo_notas: (a: number) => [number, number, number, number];
     readonly rust_sqlite_wasm_abort: () => void;
