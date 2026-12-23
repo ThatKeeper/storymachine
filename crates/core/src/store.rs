@@ -249,9 +249,10 @@ pub fn undo(conn: &mut Connection, op_id: Option<&str>) -> Res<String> {
     let rows = query(&tx, "SELECT tbl,row_id,before_json,after_json FROM audit WHERE op_id=?1 ORDER BY seq DESC", &[Sql::Text(op.clone())])?;
     for r in &rows {
         let (t, id) = (r["tbl"].as_str().unwrap(), r["row_id"].as_str().unwrap());
+        // La hora no cuenta: sincronizar la cambia sin que cambie nada más.
         // Se comparan los campos que existían entonces: una versión posterior puede haber añadido columnas.
         let now = get(&tx, t, id)?;
-        let same = match (&now, r["after_json"].as_object()) { (None, None) => true, (Some(n), Some(a)) => a.iter().all(|(k, v)| n[k.as_str()] == *v || moved(v, &n[k.as_str()])), _ => false };
+        let same = match (&now, r["after_json"].as_object()) { (None, None) => true, (Some(n), Some(a)) => a.iter().all(|(k, v)| k == "updated_at" || n[k.as_str()] == *v || moved(v, &n[k.as_str()])), _ => false };
         if !same {
             return err(format!("«{label}» no se puede deshacer: hay cambios posteriores sobre lo mismo. Deshaz antes esos cambios."));
         }

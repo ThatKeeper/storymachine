@@ -334,7 +334,8 @@ pub fn incoming(c: &Connection, a: &Value) -> Res<Value> {
                 next.extend(data.clone()); next.insert("id".into(), json!(id));
                 c.execute("UPDATE pending SET base=?3 WHERE tbl=?1 AND id=?2", params![t, id, Value::Object(next).to_string()])?;
                 let Some(cur) = &now else { continue }; // borrada aquí y sin subir todavía
-                for (k, v) in data { if yields == 1 || k == "updated_at" || was.as_ref().is_some_and(|w| w.get(k) == cur.get(k)) { new.insert(k.clone(), v.clone()); } }
+                // La hora solo avanza: la respuesta a un envío anterior no hace retroceder lo que se cambió mientras viajaba.
+                for (k, v) in data { if yields == 1 || (k == "updated_at" && v.as_str() > cur.get(k).and_then(Value::as_str)) || (k != "updated_at" && was.as_ref().is_some_and(|w| w.get(k) == cur.get(k))) { new.insert(k.clone(), v.clone()); } }
             } else { new.extend(data.clone()); new.insert("id".into(), json!(id)); }
             if now.as_ref() == Some(&new) { continue; }
             // Una fila que esta versión no entiende se salta: no puede dejar sin mundo a los demás.

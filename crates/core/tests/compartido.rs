@@ -159,3 +159,26 @@ fn el_mapa_lo_cambian_dos_a_la_vez_y_una_copia_recupera_sin_borrar() {
     for n in ["Torre", "Faro"] { assert!(b.list("entities").iter().any(|e| e["name"] == n), "{n}"); }
     same(&a, &b);
 }
+
+#[test]
+fn se_puede_deshacer_aunque_llegue_tarde_la_respuesta_de_un_envio() {
+    let a = B::new();
+    let mut s = Server::default();
+    a.sync(&mut s);
+    let get = |id: &str| a.list("entities").into_iter().find(|e| e["id"] == id).unwrap();
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(5));
+    let id = a.save("entities", json!({"kind": "lugar", "name": "Grifo", "summary": "uno"}));
+    a.sync(&mut s); tick();
+    a.save("entities", json!({"id": id, "summary": "dos"}));
+    let o = a.ok("sync.out", json!({}))["changes"].clone(); s.push(&o); tick();
+    a.save("entities", json!({"id": id, "summary": "tres"}));
+    let last = get(&id)["updated_at"].clone();
+    a.ok("sync.sent", json!({"list": o})); a.pull(&s);
+    assert_eq!(get(&id)["updated_at"], last, "la hora no retrocede");
+    a.ok("undo", json!({})); assert_eq!(get(&id)["summary"], "dos");
+    // Pero un cambio ajeno de verdad sigue protegido.
+    a.sync(&mut s); tick();
+    a.save("entities", json!({"id": id, "summary": "cuatro"})); a.sync(&mut s);
+    s.push(&json!([{"t": "entities", "id": id, "set": {"summary": "de otro", "updated_at": "2999-01-01T00:00:00.000Z"}}])); a.pull(&s);
+    assert!(a.0.call("undo", &json!({})).is_err()); assert_eq!(get(&id)["summary"], "de otro");
+}
