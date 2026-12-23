@@ -3,7 +3,8 @@ import { expect, type Page, test } from '@playwright/test'
 const ready = (page: Page) => page.waitForFunction(() => document.querySelector('#view') && !document.querySelector('#load'), null, { timeout: 45_000 })
 /** Toca el mapa en coordenadas del mundo, con todo el mapa a la vista. */
 async function touch(page: Page, x: number, y: number) {
-  await page.waitForTimeout(700) // la transición entre pantallas no deja pasar los toques
+  // La transición entre pantallas no deja pasar los toques, y en una máquina lenta dura más de un segundo.
+  await page.waitForTimeout(700); await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
   const b = (await page.locator('#view').boundingBox())!, s = Math.min(b.width / 2400, b.height / 1848) * .95
   await page.mouse.click(b.x + (b.width - 2400 * s) / 2 + x * s, b.y + (b.height - 1848 * s) / 2 + y * s)
 }

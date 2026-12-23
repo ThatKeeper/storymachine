@@ -68,7 +68,7 @@ test('sin conexión se sigue trabajando y se sube al volver', async ({ browser }
 test('dos personas marcan el mapa a la vez', async ({ browser }) => {
   const name = world(), [a, b] = await Promise.all([1, 2].map(async () => { const p = await (await visitor(browser, name)).newPage(); await p.goto('/#/mapa'); await p.waitForFunction(() => document.querySelector('#view') && !document.querySelector('#load'), null, { timeout: 40_000 }); return p }))
   const mark = async (p: Page, n: string, dx: number) => {
-    await p.waitForTimeout(700); const r = (await p.locator('#view').boundingBox())!
+    await p.waitForTimeout(700); await p.waitForFunction(() => !document.documentElement.matches(':active-view-transition')); const r = (await p.locator('#view').boundingBox())!
     await p.keyboard.press('m'); await p.mouse.click(r.x + r.width / 2 + dx, r.y + r.height / 2); await p.getByLabel('Nombre del marcador').fill(n); await p.locator('#pOk').click(); await p.keyboard.press('Escape')
   }
   await mark(a, 'Naufragio', -90); await mark(b, 'Tesoro', 90)
