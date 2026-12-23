@@ -291,6 +291,28 @@ fn laboratorio_reproducible() {
     let healer = json!({"habilidades": [{"name": "Trago", "hueco": "menor", "cd": 3, "cura": "2d10"}]});
     let h = go(vec![one("A", "A", healer), one("B", "B", json!({}))], 200);
     assert!(h["members"][0]["healed"].as_f64().unwrap() > 5.0); assert!(wins(&h) > wins(&even));
+    let used = |x: &Value, k: usize, n: &str| x["members"][k]["used"].as_array().unwrap().iter().find(|u| u[0] == n).map_or(0.0, |u| u[1].as_f64().unwrap());
+    // Quien tiene una estadística claramente mejor no la cambia por otra, ni aunque lleve arma de las dos.
+    let mut bard = one("Cantor", "A", json!({"ataques": [{"name": "Vara", "stat": "Arcano", "extra": "1d10", "kind": "Gélido"}, {"name": "Laúd", "stat": "Carisma", "kind": "Normal"}]}));
+    bard["fighter"]["stats"]["Carisma"] = json!(40); bard["fighter"]["stats"]["Arcano"] = json!(20);
+    let x = go(vec![bard.clone(), one("B", "B", json!({}))], 200);
+    assert_eq!(x["members"][0]["with"].as_array().unwrap().len(), 1); assert_eq!(x["members"][0]["with"][0][0], "Carisma");
+    // Lo que alcanza a un solo aliado se usa, y ayuda: escudo, cura por turnos y mejora de ataque.
+    let team = |s: Value| go(vec![one("Cantor", "A", json!({"habilidades": s})), one("Amigo", "A", json!({})), one("B", "B", json!({})), one("C", "B", json!({}))], 250);
+    let alone = wins(&team(json!([])));
+    for (n, s) in [("Auryl", json!({"hueco": "menor", "cd": 10, "uno": true, "escudo": "36"})), ("Miren", json!({"hueco": "menor", "cd": 10, "uno": true, "grupo": [{"nombre": "Miren", "turnos": 3, "cura": "1d18+6"}]})), ("Crescendo", json!({"hueco": "menor", "cd": 8, "uno": true, "grupo": [{"nombre": "Crescendo", "turnos": 3, "ataque": "4d5"}]})), ("Tempo", json!({"hueco": "menor", "cd": 1, "manda": true})), ("Fuente", json!({"hueco": "menor", "cd": 8, "alcanza": 1, "enemigos": [{"nombre": "Fuente", "turnos": 3, "fuente": true}]}))] {
+        let mut s = s; s["name"] = json!(n);
+        let x = team(json!([s]));
+        assert!(used(&x, 0, n) > 0.5, "{n} no se usa"); assert!(wins(&x) > alone + 0.05, "{n}: {} contra {alone}", wins(&x));
+    }
+    // La sobrearmadura no se defiende y no vuelve hasta cinco turnos después de romperse.
+    let x = go(vec![one("A", "A", json!({"habilidades": [{"name": "Muro", "hueco": "menor", "cd": 1, "escudo": "5"}]})), one("B", "B", json!({}))], 200);
+    assert!(used(&x, 0, "Muro") <= x["rounds"]["p90"].as_f64().unwrap() / 5.0 + 1.5); assert!(x["sample"]["log"].to_string().contains("La sobrearmadura no se defiende"));
+    // Volver de una caída y curar con sobrearmadura.
+    let x = go(vec![one("A", "A", json!({"rasgos": {"corazon_pct": 50}})), one("B", "B", json!({}))], 300);
+    assert!(wins(&x) > wins(&even) + 0.1);
+    let x = go(vec![one("A", "A", json!({"rasgos": {"cura_golpe": "1d10", "escudo_cura": "1d15"}})), one("B", "B", json!({}))], 300);
+    assert!(wins(&x) > wins(&even) + 0.1);
     for bad in [vec![one("A", "A", json!({}))], (0..17).map(|k| one("A", if k > 8 { "B" } else { "A" }, json!({}))).collect(), vec![one("A", "A", json!({"ataques": []})), one("B", "B", json!({}))]] { t.no("lab.battle", json!({"members": bad})); }
 }
 

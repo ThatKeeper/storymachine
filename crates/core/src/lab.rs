@@ -20,6 +20,12 @@ pub struct Skill {
     /// Tirada previa contra una estadística del objetivo.
     pub tira: String, pub contra: String,
     pub cura: String, pub cura_grupo: bool, pub escudo: String, pub escudo_grupo: bool, pub limpia: bool,
+    /// `uno`: `grupo`, cura, escudo y limpieza van a un solo aliado, el que más lo aproveche (`otro`: nunca a sí mismo).
+    /// `solo`: la cura es para sí. `azar_pct`: qué parte de la cura sale, a suertes. `cerca`: metros a los que llega la limpieza.
+    pub uno: bool, pub otro: bool, pub solo: bool, pub azar_pct: Vec<i64>, pub cerca: i64, pub limpia_dano: bool,
+    /// `marca`: lo de `grupo` solo vale contra el enemigo elegido. `manda`: un aliado ataca en el acto.
+    /// Turnos de recarga que quita, turnos que alarga una mejora, vida con que levanta a un caído y vida máxima que gana.
+    pub marca: bool, pub manda: bool, pub enfria: i64, pub alarga: i64, pub revive_pct: i64, pub vida_pct: i64,
     /// Exige más estadística que el objetivo; vida que cuesta; turnos que prepara antes de soltar el ataque.
     pub mayor: String, pub coste_pct: f64, pub prepara: i64, pub en_el_aire: bool,
     /// Parte del daño que llega a los objetivos que no son el primero; permite otra acción regular este turno.
@@ -50,6 +56,13 @@ pub struct Traits {
     pub companero: (String, i64), pub mueve: i64,
     /// Daño extra contra quien sangra, Destreza también cuerpo a cuerpo y tipos cuyos estados no le afectan.
     pub remate: i64, pub cac: bool, pub inmune: Vec<String>,
+    /// Al curar: sobrearmadura para el curado, vida para sí (una vez por turno) y % de más a quien está bajo de la mitad.
+    pub escudo_cura: String, pub cura_propia: String, pub cura_baja: i64,
+    /// Resistir estados (%), tipo de daño que sale a veces, dado por estado puesto al rival y por turno acechando sin atacar.
+    pub resiste_pct: i64, pub tipo_azar: (String, i64), pub marea: (String, i64), pub acecho: (String, i64),
+    /// Vida que recupera si no ataca, golpes que saltan escudos, vida con que vuelve tras caer y dado por derrotado.
+    pub descanso: i64, pub ciclope: bool, pub corazon_pct: i64, pub botin: (String, i64),
+    pub iniciativa: i64, pub iniciativa_grupo: i64, pub imponente: bool, pub reduce: i64,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -62,9 +75,9 @@ pub struct Member {
     pub auto: bool, pub grupo: String,
 }
 #[derive(Clone, Default)]
-struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<String, usize>, rolls: [usize; 2] }
+struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<String, usize>, rolls: [usize; 2], with: BTreeMap<String, usize> }
 #[derive(Clone, Default)]
-struct Live { ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool }
+struct Live { ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
 
 /// Rachas: aciertos seguidos al atacar, aciertos que dan defensa y ataques fallados en su contra.
 const HIT: u8 = 0; const WARD: u8 = 1; const MISS: u8 = 2;
@@ -102,7 +115,7 @@ impl Known {
     fn new(m: &[Member], r: &Value) -> Self {
         Known { kinds: r["tipos_de_dano"].as_object().into_iter().flatten().map(|(k, t)| (k.clone(), t["ignora_defensa"] == true, t["ignora_fijos"] == true, int(t, "/ignora_const_pct", 0), int(t, "/multiplica_vs_anomalo", 1))).collect(),
             reach: STATS.iter().map(|s| (int(r, &format!("/combate/rangos/{s}/0"), 0), int(r, &format!("/combate/rangos/{s}/1"), 1))).collect(), limit: int(r, "/combate/limite_metros", 5),
-            plain: m.iter().map(|x| { let t = &x.rasgos; t.furia.is_empty() && !t.grito && t.metro.1 == 0 && t.remate == 0 && t.sangre == 0 && t.racha_ataque.1 == 0 && t.racha_fallo.1 == 0 && t.companero.1 == 0 && t.racha_defensa.1 == 0 && t.dolor.is_empty() && t.contra_magia.is_empty() && t.lejos.is_empty() }).collect() }
+            plain: m.iter().map(|x| { let t = &x.rasgos; t.furia.is_empty() && !t.grito && t.metro.1 == 0 && t.remate == 0 && t.sangre == 0 && t.racha_ataque.1 == 0 && t.racha_fallo.1 == 0 && t.companero.1 == 0 && t.racha_defensa.1 == 0 && t.dolor.is_empty() && t.contra_magia.is_empty() && t.lejos.is_empty() && t.marea.1 == 0 && t.acecho.1 == 0 && t.botin.1 == 0 }).collect() }
     }
 }
 struct Battle<'a> { k: &'a Known, c: Combat, m: &'a [Member], live: Vec<Live>, out: Vec<Side>, r: &'a Value, threat: Vec<f64>, weighed: i64 }
@@ -134,15 +147,21 @@ impl Battle<'_> {
         if tr.remate > 0 && self.f(t).effects.iter().any(|e| e.nombre == "Sangrando") { out.push(tr.remate.to_string()); }
         if tr.sangre > 0 { let k = self.foes(i).iter().filter(|x| self.f(**x).effects.iter().any(|e| e.nombre == "Sangrando")).count() as i64; if k > 0 { out.push((k * tr.sangre).min(15).to_string()); } }
         for (n, x) in [(HIT, &tr.racha_ataque), (MISS, &tr.racha_fallo)] { if x.1 > 0 { if let Some(k) = self.live[self.who(i)].streak.get(&(self.who(t), n)) { out.push(format!("{}{}", k.min(&x.1), x.0)); } } }
+        if tr.marea.1 > 0 { let k = self.afflicted(i, t).min(tr.marea.1); if k > 0 { out.push(format!("{k}{}", tr.marea.0)); } }
+        if tr.botin.1 > 0 { let k = self.live[self.who(i)].beaten.min(tr.botin.1); if k > 0 { out.push(format!("{k}{}", tr.botin.0)); } }
+        if let Some((_, k)) = self.live[self.who(i)].prey.filter(|p| tr.acecho.1 > 0 && p.0 == self.who(t) && p.1 > 0) { out.push(format!("{k}{}", tr.acecho.0)); }
         if tr.companero.1 > 0 { let k = (self.allies(i).iter().filter(|x| **x != i && self.mem(**x).grupo == self.mem(i).grupo).count() as i64).min(tr.companero.1); if k > 0 { out.push(format!("{k}{}", tr.companero.0)); } }
         out.join("+")
     }
+    /// Estados que `i` mantiene sobre `t`.
+    fn afflicted(&self, i: usize, t: usize) -> i64 { self.f(t).effects.iter().filter(|e| harmful(e) && e.de == self.f(i).id).count() as i64 }
     /// Lo que el defensor suma por sus rasgos.
     fn guard(&self, i: usize, t: usize, stat: &str) -> String {
         if self.k.plain[self.who(t)] { return String::new(); }
         let tr = &self.mem(t).rasgos;
         let mut out = vec![];
         for (n, x) in [(WARD, &tr.racha_defensa), (MISS, &tr.racha_fallo)] { if x.1 > 0 { if let Some(k) = self.live[self.who(t)].streak.get(&(self.who(i), n)) { out.push(format!("{}{}", k.min(&x.1), x.0)); } } }
+        if tr.marea.1 > 0 { let k = self.afflicted(t, i).min(tr.marea.1); if k > 0 { out.push(format!("{k}{}", tr.marea.0)); } }
         if self.live[self.who(t)].pain && !tr.dolor.is_empty() { out.push(tr.dolor.clone()); }
         if stat == "Arcano" && !tr.contra_magia.is_empty() { out.push(tr.contra_magia.clone()); }
         if self.dist(i, t) >= 3 && !tr.lejos.is_empty() { out.push(tr.lejos.clone()); }
@@ -161,7 +180,7 @@ impl Battle<'_> {
         if !plain { add(&a.atk_extra, 1.0); add(a.dice.get(stat).map_or("", String::as_str), 1.0); }
         let mut more = 100;
         for e in a.effects.iter().filter(|e| (e.con.is_empty() || e.con == stat) && (e.contra.is_empty() || e.contra == d.id)) { add(&e.ataque, 1.0); add(&e.menos_ataque, -1.0); more += e.dano_pct; }
-        let open = open || open_ty || d.effects.iter().any(|e| e.vendido || e.sin_defensa);
+        let open = open || open_ty || (d.armor > 0 && !(self.mem(i).rasgos.ciclope && a.stat("Fuerza") > d.stat("Constitución"))) || d.effects.iter().any(|e| e.vendido || e.sin_defensa);
         if !open {
             let (n, f) = (d.dice_n("Constitución") as f64, d.faces("Constitución") as f64);
             let look = |x: &str| die_mv(d, x);
@@ -170,13 +189,16 @@ impl Battle<'_> {
             let cut = (100 - d.effects.iter().map(|e| e.defensa_pct).max().unwrap_or(0)) as f64 / 100.0;
             m -= dm * cut; v += dv * cut * cut;
         }
-        let less = d.effects.iter().map(|e| e.reduce_pct).sum::<i64>().min(90);
+        let eye = self.mem(i).rasgos.ciclope && a.stat("Fuerza") > d.stat("Constitución");
+        let through = eye || a.effects.iter().any(|e| e.ignora_reduccion && (e.con.is_empty() || e.con == stat));
+        let less = if through { 0 } else { d.effects.iter().map(|e| e.reduce_pct).sum::<i64>().min(90) };
+        let armor = if eye { 0 } else { d.armor };
         let k = more.max(0) as f64 / 100.0 * (100 - less) as f64 / 100.0 * 1.06 * if d.anomalous { anom as f64 } else { 1.0 };
         let (hit, e) = above(m, v);
-        let e = (e * k - d.reduce as f64 * hit).max(0.0);
-        let life = (if d.armor > 0 { d.armor } else { d.hp }) as f64;
-        let kill = if d.armor > 0 { 0.0 } else { above(m - life / k.max(0.01), v).0 };
-        Est { e: if cap { e.min(life) } else { e }, hit, kill }
+        let e = (e * k - if through { 0.0 } else { d.reduce as f64 * hit }).max(0.0);
+        let life = (if armor > 0 { armor } else { d.hp }) as f64;
+        let kill = if armor > 0 { 0.0 } else { above(m - life / k.max(0.01), v).0 };
+        Est { e: if cap { e.min(life) + (e - life).max(0.0) * 0.05 } else { e }, hit, kill }
     }
     fn reach(&self, i: usize, stat: &str) -> (i64, i64) { let (lo, hi) = STATS.iter().position(|x| *x == stat).map_or((0, 1), |k| self.k.reach[k]); (if stat == "Destreza" && self.mem(i).rasgos.cac { 0 } else { lo }, hi) }
     /// Metros hasta el objetivo si da un paso: 1 acerca, -1 aleja.
@@ -216,12 +238,38 @@ impl Battle<'_> {
         let life = |l: &[usize]| l.iter().map(|x| (self.f(*x).hp + self.f(*x).armor) as f64).sum::<f64>();
         (life(&b) / self.total(&a)).min(life(&a) / self.total(&b)).clamp(1.0, 12.0)
     }
+    /// Cuánto vale un punto de vida propia frente a uno de daño: lo que se pega por cada punto que se recibe.
+    fn rate(&self, i: usize) -> f64 { (self.total(&self.allies(i)) / self.total(&self.foes(i))).clamp(0.7, 1.6) }
+    /// Daño que se espera que le llegue a cada uno del bando por ronda.
+    fn press(&self, i: usize) -> f64 { self.total(&self.foes(i)) / self.allies(i).len().max(1) as f64 }
+    /// Lo que vale una sobrearmadura. Al romperse absorbe el golpe entero, así que siempre para al menos uno.
+    fn cover(&self, i: usize, t: usize, x: f64, left: f64) -> f64 {
+        let (have, p) = (self.f(t).armor as f64, self.press(i));
+        if x <= have || x <= 0.0 || self.f(t).cds.contains_key("sobrearmadura") { 0.0 } else if have > 0.0 { (x - have) * 0.5 } else { x.min(left * p).max(p * 0.8) }
+    }
+    /// Lo que vale curar `x` a `t`, con lo que añaden los rasgos de quien cura y las auras de quien recibe.
+    fn aid(&self, i: usize, t: usize, x: f64, left: f64) -> f64 {
+        let (f, tr) = (self.f(t), &self.mem(i).rasgos);
+        let mut x = x + f.effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| self.mean(i, &e.cura_mas)).sum::<f64>();
+        if tr.cura_baja > 0 && f.hp * 2 < f.hp_max { x *= 1.0 + tr.cura_baja as f64 / 100.0; }
+        x.min((f.hp_max - f.hp) as f64) * if f.hp * 3 < f.hp_max { 1.3 } else { 1.0 }
+            + if tr.escudo_cura.is_empty() || f.armor > 0 { 0.0 } else { self.cover(i, t, self.mean(i, &tr.escudo_cura), left) }
+            + if tr.cura_propia.is_empty() || t == i || self.live[self.who(i)].sap { 0.0 } else { self.mean(i, &tr.cura_propia).min((self.f(i).hp_max - self.f(i).hp) as f64) }
+    }
+    /// El estado con las cifras que dependen de quien lo recibe ya resueltas.
+    fn fit(&self, t: usize, e: &Effect) -> Effect {
+        let mut e = e.clone();
+        if e.defensa.contains("Constitución/3") { e.defensa = e.defensa.replace("Constitución/3", &(self.f(t).faces("Constitución") / 3).max(1).to_string()); }
+        e
+    }
     fn worth(&self, t: usize, e: Est) -> f64 { e.e + e.kill * self.threat[t] * 1.5 }
 
     /// Lo que vale poner un estado, en daño equivalente. `mine`: es a favor de quien lo lleva.
     fn state_value(&self, i: usize, t: usize, e: &Effect, left: f64) -> f64 {
         let f = self.f(t);
-        if f.effects.iter().any(|x| x.nombre == e.nombre) { return 0.0; }
+        // Repetirlo no suma, salvo que apuntara a alguien que ya cayó.
+        if f.effects.iter().any(|x| x.nombre == e.nombre && (x.contra.is_empty() || self.c.fighters.iter().any(|y| y.id == x.contra && y.active()))) { return 0.0; }
+        let e = &self.fit(t, e);
         let turns = if e.turnos > 0 { (e.turnos as f64).min(left) } else { 1.0 };
         let th = self.threat[t];
         let foes = self.foes(t);
@@ -231,8 +279,14 @@ impl Battle<'_> {
         let usable = e.con.is_empty() || self.mem(t).ataques.iter().any(|s| s.stat == e.con);
         let mut v = 0.0;
         if usable { v += mean(&e.ataque) * hits * 0.8; v += th * e.dano_pct as f64 / 100.0 * hits; if e.critico_pct > 0 { v += th * 0.06 * hits; } if !e.tipo.is_empty() && e.tipo != "Normal" { v += th * 0.12 * hits; } }
-        v += mean(&e.defensa).min(press) * turns * 0.8 + press * e.reduce_pct as f64 / 100.0 * turns + mean(&e.cura) * turns;
-        if e.evita { v += press * 0.8; }
+        let miss = (f.hp_max - f.hp) as f64;
+        let mut safe = mean(&e.defensa).min(press) * turns * 0.8 + press * e.reduce_pct as f64 / 100.0 * turns + (mean(&e.cura) * turns).min(miss + press * (turns - 1.0).max(0.0) * 0.7);
+        if e.evita { safe += press * 0.8; }
+        if !e.cura_mas.is_empty() { safe += (mean(&e.cura_mas) * turns * 0.4).min(miss + press * turns * 0.3); }
+        v += safe * self.rate(t);
+        if usable && e.area { v += th * (foes.len() as f64 - 1.0).max(0.0) * 0.8; }
+        if usable && e.repite { v += th * 0.25; }
+        if usable && e.ignora_reduccion { v += hits * foes.iter().map(|x| self.f(*x).reduce as f64 + th * self.f(*x).effects.iter().map(|y| y.reduce_pct).sum::<i64>().min(90) as f64 / 100.0).fold(0.0, f64::max); }
         if usable && !e.aplica.is_empty() { if let Some(x) = foes.iter().copied().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { v += 0.7 * hits.min(2.0) * e.aplica.iter().map(|y| self.state_value(i, x, y, left)).sum::<f64>().max(0.0); } }
         if e.ignora_fijos { v += hits * foes.iter().map(|x| self.f(*x).fixed("Constitución") as f64).fold(0.0, f64::max).min(th * 2.0) * 0.6; }
         if f.side == self.f(i).side { return v; }
@@ -241,7 +295,13 @@ impl Battle<'_> {
         if e.sin_atacar || e.sin_regular { bad += th * turns; } else if e.sin_menor { bad += th * 0.1 * turns; }
         if e.peor { bad += th * 0.35 * turns; }
         if e.vendido || e.sin_defensa { bad += self.total(&self.allies(i)).min(f.hp as f64) * 0.6; }
-        bad += f.hp_max as f64 * e.vida_pct as f64 / 100.0 * turns + (e.stat_pct as f64 / 100.0 * th + e.defensa_pct as f64 / 100.0 * self.mean(t, "1dConstitución")) * turns;
+        bad += f.hp_max as f64 * e.vida_pct as f64 / 100.0 * turns + {
+            // Bajar la Constitución ayuda a todo el bando; bajar otra solo estorba si es con la que pega.
+            let guard = self.mean(t, "1dConstitución") * self.allies(i).len() as f64 * 0.8;
+            let (hits_less, guard_less) = match e.stat.as_deref() { None => (1.0, 1.0), Some("Constitución") => (0.0, 1.0), Some(s) => (if self.best_strike(t).0 == s { 1.0 } else { 0.0 }, 0.0) };
+            e.stat_pct as f64 / 100.0 * (hits_less * self.mean(t, &format!("1d{}", self.best_strike(t).0)).min(th * 1.5) + guard_less * guard) + e.defensa_pct as f64 / 100.0 * guard
+        } * turns;
+        if e.fuente { let team = self.allies(i); let need = team.iter().map(|x| (self.f(*x).hp_max - self.f(*x).hp) as f64 + self.press(i) * (turns - 1.0) * 0.6).sum::<f64>(); bad += (self.total(&team) * turns * 0.6).min(f.hp as f64).min(need) * self.rate(i); }
         if !e.obliga.is_empty() && self.allies(i).len() > 1 { bad += th * 0.25 * turns; }
         bad - v
     }
@@ -267,6 +327,35 @@ impl Battle<'_> {
         let own = self.mem(i).ataques.iter().find(|x| x.stat == s.stat).filter(|_| !s.sin_bonos);
         (s.stat.clone(), join(own.map_or("", |x| &x.extra), &s.extra), kind.or(own.map(|x| x.kind.clone())).unwrap_or("Normal".into()))
     }
+    fn fallen(&self, i: usize) -> Vec<usize> { (0..self.c.fighters.len()).filter(|t| self.f(*t).side == self.f(i).side && self.f(*t).downed.is_some() && !self.f(*t).out).collect() }
+    /// Lo que vale curar `x` a un caído: solo lo levanta si llega a la parte de su vida que piden las reglas.
+    fn raise(&self, t: usize, x: f64) -> f64 { let f = self.f(t); let need = (f.hp_max as f64 / int(self.r, "/combate/caido/fraccion_cura", 3).max(1) as f64) - f.healed as f64; if x >= need { f.hp_max as f64 / 2.0 } else { x * 0.3 } }
+    fn purges(s: &Skill, e: &Effect) -> bool { harmful(e) && e.turnos < 900 && (s.limpia || (s.limpia_dano && (e.vida_pct > 0 || !e.dano.is_empty()))) }
+    /// Lo que vale quitarle a `t` lo malo que lleva.
+    fn cleanse(&self, i: usize, t: usize, s: &Skill, left: f64) -> f64 {
+        if s.cerca > 0 && self.dist(i, t) > s.cerca { return 0.0; }
+        let (f, th) = (self.f(t), self.threat[t]);
+        f.effects.iter().filter(|e| Self::purges(s, e)).map(|e| {
+            let turns = (e.turnos as f64).min(left);
+            (if e.sin_atacar || e.sin_regular { th * if t == i { (turns - 1.0).max(0.0) } else { turns } } else { 0.0 })
+                + turns * (f.hp_max as f64 * e.vida_pct as f64 / 100.0 + self.mean(t, &e.dano) + self.mean(t, &e.menos_ataque).min(th) + self.mean(t, &e.menos_defensa).min(self.press(i)) + th * e.stat_pct as f64 / 100.0 + self.press(i) * e.defensa_pct as f64 / 200.0)
+                + if e.peor || e.vendido || e.sin_defensa { th * 0.3 } else { 0.0 }
+        }).sum()
+    }
+    /// A qué aliado le viene mejor una habilidad que solo alcanza a uno, y cuánto vale dársela.
+    fn chosen(&self, i: usize, s: &Skill, left: f64) -> Option<(usize, f64)> {
+        let (rate, x, y) = (self.rate(i), self.mean(i, &s.cura) * luck(s), self.mean(i, &s.escudo));
+        self.allies(i).into_iter().filter(|t| !s.otro || *t != i).map(|t| (t, s.grupo.iter().map(|e| self.state_value(i, t, e, left)).sum::<f64>()
+            + rate * (if s.cura.is_empty() { 0.0 } else { self.aid(i, t, x, left) } + self.cover(i, t, y, left)) + self.cleanse(i, t, s, left)))
+            .chain(if s.cura.is_empty() { vec![] } else { self.fallen(i) }.into_iter().map(|t| (t, rate * self.raise(t, x)))).max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+    /// El compañero que mejor aprovecha un ataque fuera de su turno.
+    fn helper(&self, i: usize) -> Option<(usize, Plan)> {
+        self.allies(i).into_iter().filter(|t| *t != i && self.f(*t).blocked(|e| e.sin_atacar || e.sin_regular).is_none())
+            .filter_map(|t| self.strikes(t, None).into_iter().filter(|p| p.walk == 0 && matches!(p.what, Do::Hit(_))).max_by(|a, b| a.value.total_cmp(&b.value)).map(|p| (t, p))).max_by(|a, b| a.1.value.total_cmp(&b.1.value))
+    }
+    /// El aliado con más peso que espera la recarga de algo.
+    fn cooling(&self, i: usize) -> Option<usize> { self.allies(i).into_iter().filter(|t| self.live[self.who(*t)].ready.values().any(|v| (2..900).contains(v))).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) }
     /// Lo que se espera ganar con una habilidad ahora mismo, y a quién va.
     fn judge(&self, i: usize, k: usize, left: f64) -> Option<Plan> {
         let s = &self.mem(i).habilidades[k];
@@ -274,24 +363,32 @@ impl Battle<'_> {
         let team = self.allies(i);
         // Efectos que no dependen de acertar.
         let mut base = if s.otra { self.threat[i] } else { 0.0 };
+        let rate = self.rate(i);
         for e in &s.propio { base += self.state_value(i, i, e, left); }
-        for e in &s.grupo { base += team.iter().map(|t| self.state_value(i, *t, e, left)).sum::<f64>(); }
-        let hurt = |t: usize, x: f64| { let f = self.f(t); let miss = (f.hp_max - f.hp) as f64; x.min(miss) * if (f.hp * 3) < f.hp_max { 1.3 } else { 1.0 } };
-        if !s.cura.is_empty() {
-            let x = self.mean(i, &s.cura);
-            let down = |t: usize| { let f = self.f(t); let need = (f.hp_max as f64 / int(self.r, "/combate/caido/fraccion_cura", 3).max(1) as f64) - f.healed as f64; if x >= need { f.hp_max as f64 / 2.0 } else { x * 0.3 } };
-            let fallen: Vec<usize> = (0..self.c.fighters.len()).filter(|t| self.f(*t).side == self.f(i).side && self.f(*t).downed.is_some() && !self.f(*t).out).collect();
-            base += if s.cura_grupo { team.iter().map(|t| hurt(*t, x)).sum::<f64>() + fallen.iter().map(|t| down(*t)).sum::<f64>() } else { team.iter().map(|t| hurt(*t, x)).chain(fallen.iter().map(|t| down(*t))).fold(0.0, f64::max) };
+        // Lo que solo vale contra el marcado se apunta al que más pega.
+        let prey = if s.marca { Some(self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]))?) } else { None };
+        let share = prey.map_or(1.0, |t| self.threat[t] / self.total(&self.foes(i)));
+        if s.uno { base += self.chosen(i, s, left)?.1; }
+        else {
+            for e in &s.grupo { base += team.iter().map(|t| self.state_value(i, *t, e, left)).sum::<f64>() * share; }
+            if !s.cura.is_empty() {
+                let x = self.mean(i, &s.cura) * luck(s);
+                let fallen = self.fallen(i);
+                base += rate * if s.solo { self.aid(i, i, x, left) } else if s.cura_grupo { team.iter().map(|t| self.aid(i, *t, x, left)).sum::<f64>() + fallen.iter().map(|t| self.raise(*t, x)).sum::<f64>() } else { team.iter().map(|t| self.aid(i, *t, x, left)).chain(fallen.iter().map(|t| self.raise(*t, x))).fold(0.0, f64::max) };
+            }
+            if !s.escudo.is_empty() { let x = self.mean(i, &s.escudo); base += rate * if s.escudo_grupo { team.iter().map(|t| self.cover(i, *t, x, left)).sum::<f64>() } else { self.cover(i, i, x, left) }; }
+            if s.limpia || s.limpia_dano { base += team.iter().filter(|t| !s.solo || **t == i).map(|t| self.cleanse(i, *t, s, left)).sum::<f64>(); }
         }
-        if !s.escudo.is_empty() {
-            let x = self.mean(i, &s.escudo);
-            let one = |t: usize| if self.f(t).armor > 0 { 0.0 } else { x.min(left * self.total(&self.foes(i)) / team.len() as f64) };
-            base += if s.escudo_grupo { team.iter().map(|t| one(*t)).sum::<f64>() } else { one(i) };
-        }
-        if s.limpia { base += team.iter().filter(|t| s.cura_grupo || s.escudo_grupo || **t == i || team.len() > 1).flat_map(|t| self.f(*t).effects.iter().map(move |e| (t, e))).filter(|(_, e)| harmful(e)).map(|(t, e)| self.threat[*t] * if e.sin_atacar || e.sin_regular { 1.0 } else { 0.2 }).fold(0.0, f64::max); }
+        if s.manda { base += self.helper(i).map_or(0.0, |x| x.1.value); }
+        if s.enfria > 0 { base += self.cooling(i).map_or(0.0, |t| self.threat[t] * 0.15); }
+        if s.revive_pct > 0 { base += self.fallen(i).iter().map(|t| self.f(*t).hp_max as f64 * (0.35 + s.revive_pct as f64 / 100.0)).fold(0.0, f64::max); }
+        if s.vida_pct > 0 { base += rate * (self.f(i).hp_max as f64 * s.vida_pct as f64 / 100.0).min(left * self.press(i)); }
+        // Los rasgos que se activan con cada habilidad regular.
+        let bard = &self.mem(i).rasgos.cura_habilidad;
+        if s.hueco == "regular" && !bard.is_empty() { let x = self.mean(i, bard); base += rate * team.iter().map(|t| self.aid(i, *t, x, left)).sum::<f64>(); }
         base -= s.coste_pct / 100.0 * self.f(i).hp_max as f64 * 0.6;
         let hits = s.golpes > 0;
-        if !hits && s.enemigos.is_empty() { return (base > 0.0).then_some(Plan { what: Do::Skill(k), to: vec![], walk: 0, value: base }); }
+        if !hits && s.enemigos.is_empty() { return (base > 0.0).then_some(Plan { what: Do::Skill(k), to: prey.into_iter().collect(), walk: 0, value: base }); }
         let (stat, extra, kind) = self.swing(i, s);
         let n = s.objetivos.max(1) as usize;
         for w in if s.hueco == "menor" { vec![0] } else { self.walks(i) } {
@@ -329,18 +426,29 @@ impl Battle<'_> {
         let mut out = vec![];
         let sacr = !self.f(i).cds.contains_key("sacrificio") || m.rasgos.sacrificio_libre;
         let twice = |s: &str| if m.rasgos.doble == s { 2.0 } else { 1.0 };
+        let heal = if m.rasgos.cura_golpe.is_empty() { 0.0 } else { let x = self.mean(i, &m.rasgos.cura_golpe); self.rate(i) * self.allies(i).iter().map(|t| self.aid(i, *t, x, 2.0)).fold(0.0, f64::max) };
+        // Si salen todos los dados a 1 se pierde el turno siguiente: con dados pequeños pasa a menudo.
+        let slip = |s: &str| if s == "Arcano" { 0.0 } else { self.threat[i] / (self.f(i).faces(s) as f64).powi(self.f(i).dice_n(s) as i32) };
         for (k, s) in m.ataques.iter().enumerate().filter(|(_, s)| only.is_none_or(|o| o == s.stat)) {
             for w in self.walks(i) { for t in self.targets(i, &s.stat, None, false, w) {
                 let e = self.est(i, t, &s.stat, &s.extra, false, false, &s.kind, true);
-                let v = self.worth(t, Est { e: (e.e * twice(&s.stat)).min(self.f(t).hp as f64), ..e }) * if s.kind == "Normal" || s.kind.is_empty() { 1.0 } else { 1.08 } - w.abs() as f64 * 0.3;
+                let v = self.worth(t, Est { e: (e.e * twice(&s.stat)).min(self.f(t).hp as f64), ..e }) * if s.kind == "Normal" || s.kind.is_empty() { 1.0 } else { 1.08 } - w.abs() as f64 * 0.3 + e.hit * heal - slip(&s.stat);
                 out.push(Plan { what: Do::Hit(k), to: vec![t], walk: w, value: v });
                 if sacr && (!m.auto || m.rasgos.sacrificio_libre) {
                     let x = self.est(i, t, &s.stat, &join(&s.extra, &m.rasgos.sacrificio_extra), false, true, &s.kind, true);
                     // A cambio, el próximo golpe que reciba salta su defensa.
                     let risk = self.foes(i).iter().filter(|j| **j != t || x.kill < 0.6).map(|j| { let (st, ex, ki) = self.best_strike(*j); self.est(*j, i, &st, &ex, false, true, &ki, true).e - self.est(*j, i, &st, &ex, false, false, &ki, true).e }).fold(0.0, f64::max);
-                    out.push(Plan { what: Do::Sacrifice(k), to: vec![t], walk: w, value: self.worth(t, x) - risk - w.abs() as f64 * 0.3 });
+                    out.push(Plan { what: Do::Sacrifice(k), to: vec![t], walk: w, value: self.worth(t, x) - risk - w.abs() as f64 * 0.3 + x.hit * heal - slip(&s.stat) });
                 }
             } }
+        }
+        // Pega con su mejor estadística. Otra solo cuenta si esa no llega a nadie o si de verdad rinde más.
+        if !m.auto && m.ataques.len() > 1 {
+            let main = self.best_strike(i).0;
+            let stat = |p: &Plan| match p.what { Do::Hit(k) | Do::Sacrifice(k) => m.ataques[k].stat == main, _ => true };
+            let top = out.iter().filter(|p| stat(p)).map(|p| p.value).fold(f64::NEG_INFINITY, f64::max);
+            let floor = if top > f64::NEG_INFINITY { top.max(0.0) * 1.15 + 0.5 } else { self.threat[i] * 0.1 };
+            out.retain(|p| stat(p) || p.value > floor);
         }
         out
     }
@@ -353,8 +461,12 @@ impl Battle<'_> {
         // Lo que limita acciones atraviesa la sobrearmadura; el resto no.
         let bad = self.f(i).side != self.f(t).side;
         if bad && !self.mem(t).rasgos.inmune.is_empty() && harmful(&e) && (self.mem(t).rasgos.inmune.iter().any(|x| x == "todo") || (e.nombre == "Envenenado")) { return; }
-        if bad && self.f(t).armor > 0 && !(e.sin_regular || e.sin_menor || e.sin_atacar) { return; }
+        if bad && self.mem(t).rasgos.inmune.iter().any(|x| x == "Constitución") && (e.stat.as_deref() == Some("Constitución") || e.defensa_pct > 0 || !e.menos_defensa.is_empty()) { return; }
+        if bad && self.f(t).armor > 0 && !e.fuente && !(e.sin_regular || e.sin_menor || e.sin_atacar) { return; }
         if !self.f(t).active() { return; }
+        if bad && !e.fuente && self.c.shrug(t) { return; }
+        e = self.fit(t, &e);
+        e.de = self.f(i).id.clone();
         // Los estados bajan al acabar el turno de quien los lleva: lo puesto en el propio turno no lo gasta.
         let name = self.f(t).name.clone();
         if !bad && t == self.c.turn && e.usos == 0 && e.turnos < 900 { e.turnos += 1; }
@@ -363,18 +475,48 @@ impl Battle<'_> {
         if e.turnos < 900 { let n = e.nombre.clone(); f.effects.push(e); self.c.say(format!("{name}: {n}.")); } else { f.effects.push(e); }
     }
     fn heal(&mut self, i: usize, t: usize, x: i64) {
+        if x <= 0 { return; }
+        let aura: Vec<String> = self.f(t).effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| e.cura_mas.clone()).collect();
+        let mut x = x + aura.iter().map(|e| self.throw(i, e)).sum::<i64>();
+        let tr = self.mem(i).rasgos.clone();
+        if tr.cura_baja > 0 && self.f(t).hp * 2 < self.f(t).hp_max { x = round_half(x, 100 + tr.cura_baja); }
         let before = self.f(t).hp;
         self.c.heal(t, x, true, self.r);
         let w = self.who(i);
         self.out[w].healed += (self.f(t).hp - before).max(0);
+        if !tr.escudo_cura.is_empty() && self.f(t).active() && self.f(t).armor == 0 { let a = self.throw(i, &tr.escudo_cura); self.shield(t, a); }
+        if !tr.cura_propia.is_empty() && t != i && self.f(i).active() && !self.live[w].sap {
+            self.live[w].sap = true;
+            let (y, had) = (self.throw(i, &tr.cura_propia), self.f(i).hp);
+            self.c.heal(i, y, true, self.r);
+            self.out[w].healed += self.f(i).hp - had;
+        }
+    }
+    /// La sobrearmadura no se suma: queda la mayor.
+    fn shield(&mut self, t: usize, x: i64) {
+        let f = &mut self.c.fighters[t];
+        if x <= f.armor || f.cds.contains_key("sobrearmadura") { return; }
+        f.armor = x;
+        let m = format!("{} recibe {x} de sobrearmadura.", f.name); self.c.say(m);
+    }
+    /// El daño a un enemigo marcado cura a los aliados cercanos de quien lo marcó: primero al que está peor.
+    fn spring(&mut self, t: usize, dealt: i64) {
+        let Some(id) = self.f(t).effects.iter().find(|e| e.fuente).map(|e| e.de.clone()) else { return };
+        let Some(c) = self.c.fighters.iter().position(|f| f.id == id) else { return };
+        let mut l: Vec<usize> = (0..self.c.fighters.len()).filter(|x| self.f(*x).side == self.f(c).side && self.f(*x).active() && self.dist(*x, t) <= 2).collect();
+        l.sort_by_key(|x| self.f(*x).hp * 100 / self.f(*x).hp_max);
+        let mut rest = dealt;
+        for x in l { let y = rest.min(self.f(x).hp_max - self.f(x).hp); if y > 0 { self.heal(c, x, y); rest -= y; } }
     }
 
     /// Un golpe con todo lo que ocurre alrededor: quién lo recibe, cómo reacciona y qué provoca.
     #[allow(clippy::too_many_arguments)]
-    fn hit(&mut self, i: usize, mut t: usize, stat: &str, extra: &str, kind: &str, a: Attack, back: bool) -> Res<i64> {
+    fn hit(&mut self, i: usize, mut t: usize, stat: &str, extra: &str, kind: &str, mut a: Attack, back: bool) -> Res<i64> {
         if !self.f(i).active() || !self.f(t).active() { return Ok(0); }
         let open = a.mode == "sacrificio";
         let kind = self.f(i).effects.iter().rev().find(|e| !e.tipo.is_empty() && (e.con.is_empty() || e.con == stat)).map_or(kind.to_string(), |e| e.tipo.clone());
+        let (odd, p) = self.mem(i).rasgos.tipo_azar.clone();
+        let kind = if p > 0 && self.c.rng.die(100) <= p { odd } else { kind };
         let kind = if kind == "Sagrado" && !self.f(t).anomalous { "Normal".to_string() } else { kind };
         let extra0 = extra.to_string();
         let extra = join(extra, &self.moment(i, t, stat));
@@ -386,6 +528,23 @@ impl Battle<'_> {
                 let y = self.est(i, x, stat, &extra, a.plain, open, &kind, false);
                 if (y.e < e.e * 0.8 || e.kill > 0.4) && y.kill < 0.2 { self.spend(x, k); let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); self.c.fighters[x].used_defense = true; self.c.say(format!("{n} se interpone por {m}.")); t = x; e = y; }
             }
+            // El cantor desvía el golpe a otro del bando, que recibe la mitad.
+            if e.e >= self.f(t).hp as f64 * 0.2 { if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != i).find_map(|x| ready(self, x, "desvia").map(|k| (x, k))) {
+                let to = if x != t { Some(x) } else { self.allies(t).into_iter().filter(|y| *y != t).max_by_key(|y| self.f(*y).hp + self.f(*y).armor) };
+                if let Some(y) = to.filter(|y| { let z = self.est(i, *y, stat, &extra, a.plain, open, &kind, false).e / 2.0; z < e.e * 0.8 && z < self.f(*y).hp as f64 * 0.7 }) {
+                    self.spend(x, k); self.c.fighters[x].used_defense = true;
+                    let (n, m, o) = (self.f(x).name.clone(), self.f(t).name.clone(), self.f(y).name.clone());
+                    self.c.say(format!("{n} desvía hacia {o} el golpe contra {m}, a la mitad."));
+                    a.pct = Some(a.pct.unwrap_or(100) / 2); t = y; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
+                }
+            } }
+            // Un impacto a distancia puede quedar en nada.
+            if (stat == "Destreza" || self.dist(i, t) >= 2) && e.e >= self.f(t).hp as f64 * 0.12 { if let Some((x, k)) = self.allies(t).into_iter().find_map(|x| ready(self, x, "anula").map(|k| (x, k))) {
+                self.spend(x, k); self.c.fighters[x].used_defense = true;
+                let (n, m, h) = (self.f(x).name.clone(), self.f(t).name.clone(), self.mem(x).habilidades[k].name.clone());
+                self.c.say(format!("{n} protege a {m} con {h}: el impacto no le hace nada."));
+                return Ok(0);
+            } }
             if self.f(t).effects.iter().any(|x| x.evita) { let n = self.f(t).name.clone(); self.c.fighters[t].effects.retain(|x| !x.evita); self.c.say(format!("{n} evita el ataque de {}.", self.f(i).name)); return Ok(0); }
         }
         let severe = e.e >= self.f(t).hp as f64 * 0.12 || self.mem(t).auto && e.e > 0.5;
@@ -413,12 +572,29 @@ impl Battle<'_> {
         }
         let guard = self.guard(i, t, stat);
         if !guard.is_empty() { self.c.fighters[t].effects.push(Effect { nombre: "·".into(), turnos: 1, defensa: guard, ..Default::default() }); }
+        // Quien ve el hueco salta escudos y reducciones; quien acechaba golpea con más facilidad en crítico.
+        let eye = self.mem(i).rasgos.ciclope && self.f(i).stat("Fuerza") > self.f(t).stat("Constitución");
+        let kept = self.f(t).armor;
+        if eye { self.c.fighters[t].armor = 0; }
+        let prey = self.live[self.who(i)].prey.filter(|p| self.mem(i).rasgos.acecho.1 > 0 && p.0 == self.who(t)).map_or(0, |p| p.1.max(0));
+        if eye || prey > 0 {
+            let base = self.f(i).effects.iter().filter(|e| e.critico_pct > 0 && (e.con.is_empty() || e.con == stat)).map(|e| e.critico_pct).min().unwrap_or(75);
+            self.c.fighters[i].effects.push(Effect { nombre: "·".into(), turnos: 1, ignora_reduccion: eye, critico_pct: if prey > 0 { base - 5 * prey } else { 0 }, ..Default::default() });
+        }
+        let had: Vec<String> = self.f(t).effects.iter().map(|e| e.nombre.clone()).collect();
         let (hp, arm) = (self.f(t).hp, self.f(t).armor);
         // Lo que prometió para su próximo golpe.
         let gift: Vec<Effect> = self.f(i).effects.iter().filter(|e| e.con.is_empty() || e.con == stat).flat_map(|e| e.aplica.clone()).collect();
         let from = self.c.log.len();
+        let t_who = self.who(t);
         let mut d = self.c.attack(i, t, &Attack { stat, kind: &kind, extra: &extra, reaction, weak_stat: Some(stat_of(self.f(t))), force: true, ..a }, self.r)?;
-        self.c.fighters[t].effects.retain(|e| e.nombre != "·");
+        for x in [i, t] { self.c.fighters[x].effects.retain(|e| e.nombre != "·"); }
+        if eye { self.c.fighters[t].armor = kept; }
+        let (me, wm) = (self.f(i).id.clone(), self.who(i));
+        for e in &mut self.c.fighters[t].effects { if e.de.is_empty() && !had.contains(&e.nombre) { e.de = me.clone(); } }
+        *self.out[wm].with.entry(stat.into()).or_default() += 1;
+        self.live[wm].struck = true;
+        if let Some(p) = &mut self.live[wm].prey { if p.0 == t_who { p.1 = -1; } }
         self.live_mut(t).pain = false;
         if reaction == "" && !open { if let Some(x) = self.mem(t).rasgos.ante.get(&kind).copied().filter(|_| d > 0) {
             // Cuerpos que resisten o sufren más un tipo de daño.
@@ -428,6 +604,7 @@ impl Battle<'_> {
         let (wi, wt) = (self.who(i), self.who(t));
         let real = if arm > 0 { (arm - self.f(t).armor).max(0) } else { (hp - self.f(t).hp).max(0) };
         self.out[wi].dealt += real; self.out[wt].taken += real;
+        if real > 0 { self.spring(t, real); }
         if let Some(k) = mirror { self.spend(t, k); self.c.fighters[t].used_defense = true; if d == 0 { let n = self.f(t).name.clone(); self.c.say(format!("{n} devuelve el ataque.")); let x = self.c.fighters[t].clone(); let copy = self.f(i).clone();
             // Se defiende de su propio ataque: se tira con los dados del agresor.
             let y = &mut self.c.fighters[t]; y.stats.insert(stat.into(), copy.faces(stat)); y.count.insert(stat.into(), copy.dice_n(stat)); y.bonus.insert(stat.into(), copy.fixed(stat));
@@ -435,7 +612,7 @@ impl Battle<'_> {
             let y = &mut self.c.fighters[t]; y.stats = x.stats; y.count = x.count; y.bonus = x.bonus; } }
         if d > 0 {
             if self.f(t).downed.is_some() { self.fall(t); }
-            if self.f(t).downed.is_some() { self.out[wi].kills += 1; }
+            if self.f(t).downed.is_some() { self.out[wi].kills += 1; self.live[wi].beaten += 1; }
             let (tr, tt) = (self.mem(i).rasgos.clone(), self.mem(t).rasgos.clone());
             if !tt.dolor.is_empty() { self.live_mut(t).pain = true; }
             for e in &gift { self.put(i, t, e); }
@@ -464,6 +641,13 @@ impl Battle<'_> {
     /// Alguien llega a 0: puede que un rasgo o una habilidad lo mantenga con 1 de vida.
     fn fall(&mut self, t: usize) {
         let w = self.who(t);
+        let back = self.m[w].rasgos.corazon_pct;
+        if back > 0 && !self.live[w].heart {
+            self.live[w].heart = true;
+            let f = &mut self.c.fighters[t]; f.downed = None; f.hp = (f.hp_max * back / 100).max(1);
+            let m = format!("{} se rehace con {} de vida.", f.name, f.hp); self.c.say(m);
+            return;
+        }
         let keep = if self.live[w].stand.is_some() { true }
             else if self.m[w].rasgos.resiste > 0 && !self.live[w].stood { self.live[w].stood = true; self.live[w].stand = Some(self.m[w].rasgos.resiste); true }
             else if let Some(k) = self.m[w].habilidades.iter().enumerate().find(|(k, s)| s.defensa == "aguanta" && !self.live[w].ready.contains_key(k)).map(|(k, _)| k) { self.spend(t, k); true }
@@ -513,16 +697,25 @@ impl Battle<'_> {
         }
         for e in &s.propio { self.put(i, i, e); }
         if s.otra { self.live_mut(i).again = true; }
-        if !s.grupo.is_empty() { for t in self.allies(i) { for e in &s.grupo { self.put(i, t, e); } } }
-        if s.limpia { for t in self.allies(i) { self.c.fighters[t].effects.retain(|e| !harmful(e)); } }
+        let left = self.left(i);
+        let one = if s.uno { self.chosen(i, &s, left).map(|x| x.0) } else { None };
+        let team = if s.uno { one.into_iter().filter(|t| self.f(*t).active()).collect() } else if s.solo { vec![i] } else { self.allies(i) };
+        for &t in &team { for e in &s.grupo { let mut e = e.clone(); if s.marca { if let Some(x) = to.first() { e.contra = self.f(*x).id.clone(); } } self.put(i, t, &e); } }
+        if s.limpia || s.limpia_dano { for &t in &team { if s.cerca > 0 && self.dist(i, t) > s.cerca { continue; } let n = self.f(t).effects.len(); self.c.fighters[t].effects.retain(|e| !Self::purges(&s, e)); if self.f(t).effects.len() < n { let m = format!("{} queda libre de estados.", self.f(t).name); self.c.say(m); } } }
         if !s.cura.is_empty() {
-            let mut l: Vec<usize> = (0..self.c.fighters.len()).filter(|t| self.f(*t).side == self.f(i).side && !self.f(*t).out).collect();
+            let mut l: Vec<usize> = if s.solo { vec![i] } else if s.uno { one.into_iter().collect() } else { self.allies(i).into_iter().chain(self.fallen(i)).collect() };
             l.sort_by_key(|t| if self.f(*t).downed.is_some() { -1 } else { self.f(*t).hp * 100 / self.f(*t).hp_max });
             if !s.cura_grupo { l.truncate(1); }
-            let x = self.throw(i, &s.cura);
+            let mut x = self.throw(i, &s.cura);
+            if !s.azar_pct.is_empty() { x = round_half(x, s.azar_pct[self.c.rng.die(s.azar_pct.len() as i64) as usize - 1]); }
             for t in l { self.heal(i, t, x); }
         }
-        if !s.escudo.is_empty() { let x = self.throw(i, &s.escudo); for t in if s.escudo_grupo { self.allies(i) } else { vec![i] } { if self.f(t).armor == 0 { self.c.fighters[t].armor = x; } } }
+        if !s.escudo.is_empty() { let x = self.throw(i, &s.escudo); for t in if s.escudo_grupo { self.allies(i) } else if s.uno { team.clone() } else { vec![i] } { self.shield(t, x); } }
+        if s.revive_pct > 0 { if let Some(t) = self.fallen(i).into_iter().max_by_key(|t| self.f(*t).hp_max) { let w = self.who(i); let f = &mut self.c.fighters[t]; f.downed = None; f.hp = (f.hp_max * s.revive_pct / 100).max(1); self.out[w].healed += f.hp; let m = format!("{} se levanta con {} de vida.", f.name, f.hp); self.c.say(m); } }
+        if s.vida_pct > 0 { let f = &mut self.c.fighters[i]; let x = f.hp_max * s.vida_pct / 100; f.hp_max += x; f.hp += x; }
+        if s.enfria > 0 { if let Some(t) = self.cooling(i) { let w = self.who(t); if let Some(v) = self.live[w].ready.values_mut().filter(|v| **v < 900).max() { *v -= s.enfria; } } }
+        if s.alarga > 0 { for t in self.allies(i) { if let Some(e) = self.c.fighters[t].effects.iter_mut().find(|e| !harmful(e) && e.turnos < 900 && e.usos == 0) { e.turnos += s.alarga; break; } } }
+        if s.manda { if let Some((t, p)) = self.helper(i) { let n = self.f(t).name.clone(); self.c.say(format!("{n} ataca fuera de su turno.")); let was = self.f(t).used_regular; self.blow(t, &p)?; self.c.fighters[t].used_regular = was; } }
         if s.golpes > 0 { self.swing_all(i, &s, to, false)?; }
         if !s.enemigos.is_empty() { for &t in to {
             if !s.tira.is_empty() { let (a, b) = (self.throw(i, &format!("1d{}", s.tira)), self.throw(t, &format!("1d{}", if s.contra.is_empty() { "Constitución" } else { &s.contra }))); if a <= b { let x = self.f(t).name.clone(); self.c.say(format!("{x} lo resiste ({a} contra {b}).")); continue; } }
@@ -533,16 +726,59 @@ impl Battle<'_> {
         Ok(())
     }
 
+    /// Un ataque básico o de sacrificio.
+    fn blow(&mut self, i: usize, p: &Plan) -> Res<()> {
+        let (Do::Hit(k) | Do::Sacrifice(k)) = p.what else { return Ok(()) };
+        let (w, m) = (self.who(i), self.mem(i).clone());
+        let (s, t) = (&m.ataques[k], p.to[0]);
+        let sac = matches!(p.what, Do::Sacrifice(_));
+        let extra = if sac { join(&s.extra, &m.rasgos.sacrificio_extra) } else { s.extra.clone() };
+        self.c.fighters[i].used_regular = true;
+        let near = self.dist(i, t) <= 1;
+        let wide = self.f(i).effects.iter().any(|e| e.area && (e.con.is_empty() || e.con == s.stat));
+        for x in 0..if m.rasgos.doble == s.stat && near { 2 } else { 1 } {
+            let a = |b: bool| Attack { mode: if sac && x == 0 { "sacrificio" } else { "" }, area: b, ..Default::default() };
+            let d = self.hit(i, t, &s.stat, &extra, &s.kind, a(wide), false)?;
+            if d == 0 && self.f(t).active() && self.f(i).active() && self.f(i).effects.iter().any(|e| e.repite) {
+                self.c.fighters[i].effects.retain(|e| !e.repite);
+                let n = self.f(i).name.clone(); self.c.say(format!("{n} repite la tirada."));
+                self.c.fighters[i].lose_turn = false;
+                self.hit(i, t, &s.stat, &extra, &s.kind, a(wide), false)?;
+            }
+        }
+        // Carnífice alcanza a un segundo objetivo; un ataque en área, a todos los que tenga a tiro.
+        let more = self.targets(i, &s.stat, None, wide, 0).into_iter().filter(|x| *x != t).take(if wide { 16 } else if s.kind == "Carnífice" { 1 } else { 0 });
+        for t in more.collect::<Vec<_>>() { self.hit(i, t, &s.stat, &extra, &s.kind, Attack { area: wide, ..Default::default() }, false)?; }
+        if sac {
+            if !m.rasgos.sacrificio_libre { self.c.fighters[i].cds.insert("sacrificio".into(), int(self.r, "/combate/cd/sacrificio", 3) + 1); }
+            *self.out[w].used.entry("Ataque de sacrificio".into()).or_default() += 1;
+            if self.f(i).active() { self.c.fighters[i].effects.push(Effect { nombre: "Descubierto".into(), turnos: 2, vendido: true, ..Default::default() }); }
+        }
+        Ok(())
+    }
+    /// Al acabar su turno: descanso de quien no atacó y presa a la que acecha.
+    fn rest(&mut self, i: usize) {
+        let (w, tr) = (self.who(i), self.mem(i).rasgos.clone());
+        if tr.descanso > 0 && !self.live[w].struck { self.heal(i, i, tr.descanso); }
+        if tr.acecho.1 > 0 {
+            let alive = |b: &Self, p: usize| b.foes(i).iter().any(|t| b.who(*t) == p);
+            match self.live[w].prey {
+                Some((p, n)) if alive(self, p) => self.live[w].prey = Some((p, (n + 1).min(tr.acecho.1))),
+                _ => self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])).map(|t| (self.who(t), 0)),
+            }
+        }
+    }
+
     fn turn(&mut self) -> Res<()> {
         let i = self.c.turn;
         let w = self.who(i);
         let m = &self.m[w];
-        self.live[w].turns += 1;
+        self.live[w].turns += 1; self.live[w].sap = false; self.live[w].struck = false;
         for v in self.live[w].ready.values_mut() { *v -= 1; }
         self.live[w].ready.retain(|_, v| *v > 0);
         if m.rasgos.cada > 0 && self.live[w].turns % m.rasgos.cada == 0 { self.heal(i, i, m.rasgos.regenera); }
-        let tick: Vec<String> = self.f(i).effects.iter().filter(|e| !e.cura.is_empty()).map(|e| e.cura.clone()).collect();
-        for e in tick { let x = self.throw(i, &e); self.heal(i, i, x); }
+        let tick: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.cura.is_empty()).map(|e| (e.cura.clone(), e.de.clone())).collect();
+        for (e, de) in tick { let x = self.throw(i, &e); let by = self.c.fighters.iter().position(|f| f.id == de).unwrap_or(i); self.heal(by, i, x); }
         let sore: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.dano.is_empty()).map(|e| (e.nombre.clone(), e.dano.clone())).collect();
         for (n, e) in sore { let x = self.throw(i, &e); let who = self.f(i).name.clone(); self.c.say(format!("{who} pierde {x} de vida ({}).", n.to_lowercase())); self.c.damage(i, x, self.r); self.out[w].taken += x; if self.f(i).downed.is_some() { self.fall(i); } }
         if !self.f(i).active() { return Ok(()); }
@@ -608,24 +844,10 @@ impl Battle<'_> {
                     self.walk(i, p.walk)?;
                     match p.what {
                         Do::Skill(k) => self.cast(i, k, &p.to, false)?,
-                        Do::Hit(k) | Do::Sacrifice(k) => {
-                            let s = m.ataques[k].clone();
-                            let sac = matches!(p.what, Do::Sacrifice(_));
-                            let extra = if sac { join(&s.extra, &m.rasgos.sacrificio_extra) } else { s.extra.clone() };
-                            self.c.fighters[i].used_regular = true;
-                            let near = self.dist(i, p.to[0]) <= 1;
-                            for x in 0..if m.rasgos.doble == s.stat && near { 2 } else { 1 } { self.hit(i, p.to[0], &s.stat, &extra, &s.kind, Attack { mode: if sac && x == 0 { "sacrificio" } else { "" }, ..Default::default() }, false)?; }
-                            // Carnífice alcanza a un segundo objetivo.
-                            if s.kind == "Carnífice" { if let Some(t) = self.targets(i, &s.stat, None, false, 0).into_iter().find(|t| *t != p.to[0]) { self.hit(i, t, &s.stat, &extra, &s.kind, Attack::default(), false)?; } }
-                            if sac {
-                                if !m.rasgos.sacrificio_libre { self.c.fighters[i].cds.insert("sacrificio".into(), int(self.r, "/combate/cd/sacrificio", 3) + 1); }
-                                *self.out[w].used.entry("Ataque de sacrificio".into()).or_default() += 1;
-                                if self.f(i).active() { self.c.fighters[i].effects.push(Effect { nombre: "Descubierto".into(), turnos: 2, vendido: true, ..Default::default() }); }
-                            }
-                        }
+                        _ => self.blow(i, &p)?,
                     }
                 }
-                None if stuck(self) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.c.fighters[i].cds.insert("defensa_absoluta".into(), int(self.r, "/combate/cd/defensa_absoluta", 3) + 1); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
+                None if stuck(self) || self.foes(i).iter().all(|t| self.f(*t).effects.iter().any(|e| e.intocable)) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.c.fighters[i].cds.insert("defensa_absoluta".into(), int(self.r, "/combate/cd/defensa_absoluta", 3) + 1); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
                 None => {
                     // Nadie a su alcance: se acerca.
                     let mut go = 0;
@@ -653,7 +875,7 @@ impl Battle<'_> {
             match (alive("A"), alive("B")) { (true, false) => return Ok(Some(0)), (false, true) => return Ok(Some(1)), (false, false) => return Ok(None), _ => {} }
             if self.c.round > max { return Ok(None); }
             let i = self.c.turn;
-            if self.f(i).active() { self.turn()?; }
+            if self.f(i).active() { self.turn()?; if self.f(i).active() { self.rest(i); } }
             let w = self.who(i);
             if let Some(n) = self.live[w].stand { if self.f(i).hp > 1 { self.live[w].stand = None } else if n <= 1 { self.live[w].stand = None; self.c.damage(i, 1, self.r); } else { self.live[w].stand = Some(n - 1) } }
             let up: Vec<(usize, i64)> = (0..self.c.fighters.len()).filter(|x| self.f(*x).active()).map(|x| (x, self.f(x).hp)).collect();
@@ -662,6 +884,8 @@ impl Battle<'_> {
         }
     }
 }
+/// Parte de la cura que sale de media cuando se decide a suertes.
+fn luck(s: &Skill) -> f64 { if s.azar_pct.is_empty() { 1.0 } else { s.azar_pct.iter().sum::<i64>() as f64 / s.azar_pct.len() as f64 / 100.0 } }
 fn die_mv(f: &Fighter, s: &str) -> (f64, f64) { let Some(s) = crate::docs::stat(s) else { return (0.0, 0.0) }; let (n, x) = (f.dice_n(s) as f64, f.faces(s) as f64); (n * (x + 1.0) / 2.0 + f.fixed(s) as f64, n * (x * x - 1.0) / 12.0) }
 fn join(a: &str, b: &str) -> String { match (a.is_empty(), b.is_empty()) { (true, _) => b.into(), (_, true) => a.into(), _ => format!("{a}+{b}") } }
 fn harmful(e: &Effect) -> bool { e.sin_atacar || e.sin_regular || e.sin_menor || e.sin_alejar || e.sin_defensa || e.vendido || e.peor || e.ciego || e.vida_pct > 0 || e.stat_pct > 0 || e.defensa_pct > 0 || !e.menos_ataque.is_empty() || !e.menos_defensa.is_empty() || !e.dano.is_empty() || !e.obliga.is_empty() }
@@ -675,6 +899,13 @@ fn fight<'a>(m: &'a [Member], k: &'a Known, seed: u64, r: &'a Value) -> Res<Batt
         let mut f = Fighter { id: n.to_string(), hp: x.fighter.hp_max, ..x.fighter.clone() };
         f.effects = x.estados.iter().map(|e| Effect { turnos: 9999, ..e.clone() }).collect();
         if !x.rasgos.inmune.is_empty() { let l: Vec<&String> = x.rasgos.inmune.iter().collect(); for k in r["tipos_de_dano"].as_object().into_iter().flat_map(|o| o.keys()) { if l.iter().any(|y| *y == "todo" || *y == k) { f.immune.insert(k.clone(), 9999); } } }
+        // Rasgos que cuentan desde el principio, propios o de alguien del bando.
+        let team = |f: &dyn Fn(&Traits) -> i64| m.iter().filter(|y| y.fighter.side == x.fighter.side).map(|y| f(&y.rasgos)).max().unwrap_or(0);
+        f.ini += x.rasgos.iniciativa + team(&|t| t.iniciativa_grupo);
+        f.resist = x.rasgos.resiste_pct; f.reduce += x.rasgos.reduce;
+        let mine = f.stat("Fuerza");
+        let cut = m.iter().filter(|y| y.rasgos.imponente && y.fighter.side != x.fighter.side).map(|y| ((y.fighter.stat("Fuerza") - mine) / 2).clamp(0, 10)).max().unwrap_or(0);
+        if cut > 0 { let v = f.stats.entry("Fuerza".into()).or_insert(1); *v = (*v - cut).max((*v).min(5)); }
         c.add(f)?;
     }
     Ok(Battle { k, c, m, live: vec![Live::default(); m.len()], out: vec![Side::default(); m.len()], r, threat: vec![], weighed: -1 })
@@ -702,6 +933,7 @@ pub fn battle(m: &[Member], runs: usize, seed: u64, r: &Value) -> Res<Value> {
             let o = &b.out[k];
             t.dealt += o.dealt; t.taken += o.taken; t.healed += o.healed; t.kills += o.kills;
             for j in 0..2 { t.rolls[j] += o.rolls[j]; }
+            for (n, x) in &o.with { *t.with.entry(n.clone()).or_default() += x; }
             for (n, x) in &o.used { *t.used.entry(n.clone()).or_default() += x; }
             if f.active() { *up += 1; *hp += f.hp; }
         }
@@ -719,6 +951,6 @@ pub fn battle(m: &[Member], runs: usize, seed: u64, r: &Value) -> Res<Value> {
     b.run(100)?;
     let n = runs as f64;
     Ok(json!({"runs": runs, "seed": seed.to_string(), "wins": wins, "rounds": {"p10": pct(10), "median": pct(50), "p90": pct(90)}, "histogram": hist.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
-        "members": m.iter().zip(&all).map(|(x, (s, up, hp))| json!({"name": x.fighter.name, "side": x.fighter.side, "grupo": x.grupo, "auto": x.auto, "hp_max": x.fighter.hp_max, "alive": *up as f64 / n, "hp": *hp as f64 / (*up).max(1) as f64, "dealt": s.dealt as f64 / n, "taken": s.taken as f64 / n, "healed": s.healed as f64 / n, "kills": s.kills as f64 / n, "rolls": s.rolls, "used": s.used.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        "members": m.iter().zip(&all).map(|(x, (s, up, hp))| json!({"name": x.fighter.name, "side": x.fighter.side, "grupo": x.grupo, "auto": x.auto, "hp_max": x.fighter.hp_max, "alive": *up as f64 / n, "hp": *hp as f64 / (*up).max(1) as f64, "dealt": s.dealt as f64 / n, "taken": s.taken as f64 / n, "healed": s.healed as f64 / n, "kills": s.kills as f64 / n, "rolls": s.rolls, "with": s.with.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>(), "used": s.used.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "sample": {"winner": g.1, "rounds": g.0, "log": b.c.log}}))
 }

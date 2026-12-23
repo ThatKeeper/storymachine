@@ -66,7 +66,7 @@ const FILL = /^(?:y|a|al|en|de|del|la|las|el|los|su|sus|tu|tus|todas?|todos?|tir
 /** Suma solo lo que siempre se aplica. Un efecto con condiciones («al sanar…») se lee, no se calcula. */
 export function effect(text: string, s: Sum, kind: Kind): boolean {
   let all = true
-  const lines = fold(text).replace(/½/g, '1/2').replace(/\((?:fijos?|pasiva|permanente|siempre)\)/g, '').split(/\.(?:\s+|$)|\n|;/).map((x) => x.trim()).filter(Boolean)
+  const lines = fold(text).replace(/[[\]]/g, ' ').trim().replace(/½/g, '1/2').replace(/\((?:fijos?|pasiva|permanente|siempre)\)/g, '').split(/\.(?:\s+|$)|\n|;/).map((x) => x.trim()).filter(Boolean)
   // «Solo funciona 1 vez por turno» condiciona todo lo anterior.
   if (lines.some((l) => /^(?:solo|maximo|\d+ vez|una vez)/.test(l))) return false
   for (const line of lines) {
@@ -76,7 +76,7 @@ export function effect(text: string, s: Sum, kind: Kind): boolean {
     const p = raw.trim().replace(/^(?:permite sumar|suma|otorga|da|gana)\s+(?:un\s+)?/, '')
     const v = p.replace(/\s+en (?:las? )?(?:armaduras?|escudos?|joyas?|joyeria)$/, '')
     const life = /^\+?\s*(\d+)\s*(?:puntos? )?(?:(?:a|de|en) )?(?:la |los |tu )?(?:puntos? de )?(?:vida|hp|ps|pv|salud)(?: (?:maxima|maximo|max|extra|adicional(?:es)?|total))?$/.exec(v) ?? /^(?:aumenta (?:en )?(?:la |tu )?)?(?:vida|hp|ps|pv|salud)(?: (?:maxima|maximo|max|total))?\s*:?\s*(?:en )?\+?\s*(\d+)(?: puntos)?$/.exec(v) ?? /^aumenta en \+?(\d+)(?: puntos)? (?:la |tu )?(?:vida|hp|ps|salud)(?: maxima)?$/.exec(v)
-    const cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano total recibido/.exec(p), mid = /^\+?\s*(?:1d)?\s*\(?\s*(?:1\/2|(?:la )?mitad)\s*(?:a |de |del |en )?(?:la |su |tu )?(\p{L}+)\s*\)?$/u.exec(p), midStat = mid && statOf(mid[1])
+    const cut = /^(?:permite )?reduc\w+ en -?(\d+) el dano (?:total )?recibido/.exec(p) ?? /^(?:permite )?reduc\w+ el dano (?:total )?recibido en -?(\d+)$/.exec(p), mid = /^\+?\s*(?:1d)?\s*\(?\s*(?:1\/2|(?:la )?mitad)\s*(?:a |de |del |en )?(?:la |su |tu )?(\p{L}+)\s*\)?$/u.exec(p), midStat = mid && statOf(mid[1])
     if (life) { s.life += +life[1]; continue }
     if (cut) { s.reduce += +cut[1]; continue }
     if (midStat && kind !== 'joyeria') { s.halves.push(midStat); continue }

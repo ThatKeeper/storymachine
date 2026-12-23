@@ -6,7 +6,7 @@ import { STATS } from './ui'
 
 export type Body = { stats: Record<string, number>; bonus: Record<string, number>; count: Record<string, number>; kind?: string }
 export type Effect = { nombre: string; turnos: number } & Record<string, unknown>
-export type Move = { id: string; name: string; from: string; text: string; slot: string; says: string; skill?: Row; traits?: Row; state?: Row; why?: string }
+export type Move = { id: string; name: string; from: string; text: string; slot: string; says: string; skill?: Row; traits?: Row; state?: Row; why?: string; /** La lleva, pero no preparada: empieza sin marcar. */ idle?: boolean }
 export type Strike = { name: string; stat: string; extra: string; kind: string }
 
 const WORDS: Record<string, number> = { un: 1, una: 1, 'un(1)': 1, dos: 2, doble: 2, tres: 3, cuatro: 4, cinco: 5 }
@@ -41,7 +41,7 @@ export function read(i: Input, b: Body): Move {
   // Lo que depende de cosas que aquí no existen.
   if (has(/tus criaturas|criaturas no-muertas|tus invocaciones|sempitern|invocaciones en un mismo|compañero animal|guardian\b|autómata|transformarte|cebo/i)) return no('Necesita invocaciones o criaturas propias')
   if (has(/requiere estar en sigilo|al salir del sigilo|sigilo total|entras en sigilo|no rompe sigilo|entrar en sigilo, con ventaja|detectar sigilo, con/i)) return no('Depende del sigilo, que no se simula')
-  if (has(/no consume carga|no consumen carga|recarga(?:r)? una carga|único hechizo|dos chispas|anulando su hechizo|dado y los efectos de la magia/i)) return no('Depende de los hechizos, que todavía no están en el códice')
+  if (!/^r[eé]quiem$/i.test(i.from) && has(/no consume carga|no consumen carga|recarga(?:r)? una carga|único hechizo|dos chispas|anulando su hechizo|dado y los efectos de la magia/i)) return no('Depende de los hechizos, que todavía no están en el códice')
   if (has(/soltar un objeto|duplica los bonos otorgados por un item|robas cualquier objeto|moverse de inmediato a la posición|bono que otorga tu equipo/i)) return no('Depende del equipo o de la escena')
 
   const s: Row = { name: i.name, hueco: '', cd: i.cd ?? 0, una: has(/(?:1|una) vez por combate/i), golpes: 0, stat: '', extra: '', objetivos: 1, tipos: [], pct: 0, al_impactar: [], propio: [], grupo: [], enemigos: [], alcanza: 1, cura: '', escudo: '', mayor: '', coste_pct: 0 }
@@ -114,7 +114,7 @@ export function read(i: Input, b: Body): Move {
   if (has(/reducida su estadística de Constitución en -1\/4/i)) bad.push({ nombre: 'Desmoralizado', turnos: turns(t), stat_pct: 25, stat: 'Constitución' })
   if ((m = get('reducen su «S» un (\\d+)%'))) bad.push({ nombre: `Menos ${m[1]}`, turnos: turns(t), stat_pct: +m[2], stat: stat(m[1]) })
   if ((m = get('la Constitución del rival se reduce en (\\d+) puntos'))) bad.push({ nombre: 'Guardia rota', turnos: turns(t, 3), menos_defensa: String(Math.round((+m[1] * Math.max(1, s.golpes)) / 2)) })
-  if (has(/toma 1d15 de la constitución/i)) { bad.push({ nombre: 'Drenado', turnos: 3, menos_defensa: '1d15' }); s.cura = '3d15' }
+  if (has(/toma 1d15 de la constitución/i)) { bad.push({ nombre: 'Drenado', turnos: 3, menos_defensa: '1d15' }); s.cura = '3d15'; s.solo = true }
   if (has(/tirar dos dados[^.]*resultado menor/i)) bad.push({ nombre: 'Confuso', turnos: turns(t), peor: true })
   if (has(/reduce las tiradas defensivas/i)) bad.push({ nombre: 'Embriagado', turnos: turns(t), defensa_pct: 18 })
   if (has(/próximo ataque que reciba[^.]*sacrificio|siguiente ataque realizado contra el mismo contará como un ataque de sacrificio/i)) bad.push({ nombre: 'Distraído', turnos: 2, vendido: true })
@@ -166,16 +166,17 @@ export function read(i: Input, b: Body): Move {
   if (heals) { s.cura = add(die(b, stat(heals[1])), die(b, stat(heals[2]))); s.cura_grupo = true }
   if ((m = get('usando tu dado de «S»[^.]*sanas'))) { s.cura = die(b, stat(m[1]), 1, true); s.golpes = 0 }
   if ((m = get('sana al objetivo en (\\d*d\\d+)'))) s.cura = m[1]
-  if ((m = get('transforma un porcentaje de la stat de «S» en regeneración'))) s.cura = String(Math.round(full(b, stat(m[1])) * 0.56))
+  if ((m = get('transforma un porcentaje de la stat de «S» en regeneración'))) { s.cura = String(full(b, stat(m[1])) + (b.bonus[stat(m[1])] ?? 0)); s.solo = true; s.azar_pct = [0, 50, 75, 100] }
   if ((m = get('puede ser reanimado')) && (m = get('equivalentes a 1d«S»'))) s.cura = die(b, stat(m[1]))
   if ((m = get('sobrearmadura determinada por 1d«S»'))) { s.escudo = die(b, stat(m[1]), 1, true); s.escudo_grupo = has(/equipo|aliados/i) }
   if ((m = get('(\\d+)% de la «S» total del [^.]* como sobrearmadura'))) { s.escudo = String(Math.floor((full(b, stat(m[2])) * +m[1]) / 100)); s.escudo_grupo = true }
-  if (has(/aumentar un 50% tu HP/i)) return no('Cambia tu Arcano por vida máxima: aún no se simula')
+  if (has(/aumentar un 50% tu HP/i)) { s.vida_pct = 50; s.una = true; s.propio.push({ nombre: i.name, turnos: 99, stat_pct: 50, stat: 'Arcano' }); good.length = 0 }
   if (has(/sacrifica ¼ de tu HP/i)) { s.coste_pct = 25; s.propio = [{ nombre: i.name, turnos: 5, reduce_pct: 25 }]; good.length = 0 }
   else if ((m = get('sacrifica (\\d+(?:[.,]\\d+)?)% de (?:tu |su )?HP'))) s.coste_pct = +m[1].replace(',', '.')
   if (has(/purga|elimina (?:cualquier|automáticamente todos los|efectos de estado)/i) && !has(/bono activo/i)) s.limpia = true
   if (has(/regenera a su HP un 1d\(½ Constitución\)/i)) { /* la marca cura al impactar: lo cuenta el bono */ }
 
+  if ((s.cura || s.limpia) && !s.cura_grupo && has(/a un aliado|de un aliado|sobre un aliado|al objetivo/i)) s.uno = true
   // --- Preparación, costes y requisitos ------------------------------------------------------------
   if (has(/no realiza(?:r)? ninguna otra acción/i)) { s.prepara = num(get('durante «N» turnos')?.[1], 2); s.en_el_aire = true; s.objetivos = 99; if ((m = get('ataque de «S» \\+ 1/2 «S»'))) { s.stat = stat(m[1]); s.extra = die(b, stat(m[2]), 0.5, true) } s.golpes = 1 }
   if (has(/escapará de combate temporalmente/i)) { s.prepara = 1; s.en_el_aire = true; s.stat = 'Fuerza'; s.extra = '1dx'; s.golpes = 1; s.propio = []; good.length = 0 }
@@ -206,7 +207,7 @@ export function read(i: Input, b: Body): Move {
   const act = s.defensa ? 'defensiva' : fold(i.action ?? get('acci[oó]n (regular|menor|mayor|defensiva)')?.[1] ?? '')
   // Sin acción escrita se aplica la regla del documento de combate: el daño es Regular; mejoras y curas, Menor.
   s.hueco = act === 'mayor' ? 'regular' : act || (s.golpes || s.enemigos.length ? 'regular' : 'menor')
-  if (!s.golpes && !s.enemigos.length && !s.propio.length && !s.grupo.length && !s.cura && !s.escudo && !s.defensa && !s.limpia && !s.otra) return no('No encuentro un efecto que se pueda simular')
+  if (!s.golpes && !s.enemigos.length && !s.propio.length && !s.grupo.length && !s.cura && !s.escudo && !s.defensa && !s.limpia && !s.otra && !s.vida_pct) return no('No encuentro un efecto que se pueda simular')
   return { ...out, slot: s.hueco, skill: s, says: explain(s) }
 }
 
@@ -216,8 +217,12 @@ function scaled(t: string, b: Body) { const m = rx('aumenta en \\+(\\d*)d(\\d+) 
 
 /** Habilidades cuya redacción pide una lectura propia. Devuelve texto si no se puede simular. */
 const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
-  'presencia del adalid': (s) => { s.propio = []; s.grupo = [{ nombre: 'Presencia del Adalid', turnos: 99, defensa: '1d15' }]; s.una = true },
+  'presencia del adalid': (s) => { s.propio = []; s.grupo = [{ nombre: 'Presencia del Adalid', turnos: 99, defensa: '1d15' }]; s.marca = true; s.una = false; s.cd = 0 },
+  'aura vital': (s) => { s.propio = []; s.enemigos = []; s.cura = ''; s.grupo = [{ nombre: 'Aura Vital', turnos: 4, reduce_pct: 25, cura_mas: '1d10' }] },
+  'fuente de vida': (s) => { s.golpes = 0; s.propio = []; s.grupo = []; s.alcanza = 1; s.enemigos = [{ nombre: 'Fuente de Vida', turnos: 3, fuente: true }] },
   'catalizar': (s, _t, b) => { s.grupo = [{ nombre: 'Catalizar', turnos: 99, cura: `1d${5 + Math.floor((b.stats.Carisma ?? 0) / 10)}` }] },
+  'coraza del mundo': (s, _t, b) => { s.escudo = String(Math.floor((full(b, 'Constitución') * 5) / 4)); s.solo = true },
+  'ofidiana': (s) => { s.uno = true }, 'penitencia': (s) => { s.uno = true; s.limpia = true },
   'mantencion vital': (s) => { s.enemigos = [] },
   'requiem exaltado': (s) => { s.propio = [{ nombre: 'Invulnerable', turnos: 1, reduce_pct: 90 }]; s.grupo = [{ nombre: 'Réquiem Exaltado', turnos: 3, ataque: '1d10', defensa: '1d10' }]; s.coste_pct = 25 },
   'condenar': (s) => { s.enemigos = [STUN(1, { nombre: 'Encadenado' })]; s.alcanza = 99; s.mayor = 'Carisma'; s.propio = [] },
@@ -229,7 +234,6 @@ const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
   'veterano del acero': (s) => { s.objetivos = 2; s.segundo_pct = 50; s.pct = 0 },
   'cataclismo mental': (s) => { s.enemigos = [STUN(1, { dano: '1d20' })]; s.alcanza = 1 },
   'puno suave': (s) => { s.enemigos = [{ nombre: 'Sin magia', turnos: 3, con: 'Arcano', dano_pct: -100 }] },
-  'coraza del mundo': (s, _t, b) => { s.escudo = String(Math.floor((full(b, 'Constitución') * 5) / 4)) },
   'verso claro': (s, _t, b) => { s.tira = 'Carisma'; s.extra = die(b, 'Destreza', 1, true); s.golpes = 0 },
   'corte de marca': (s) => { s.hueco = 'defensiva'; s.defensa = 'castiga'; s.golpes = 1; s.objetivos = 1; s.inesquivable = true; s.tipos = ['Sangrado'] },
   'mano propia': (s) => { s.defensa = 'contraataca'; s.golpes = 1; s.stat = 'Destreza'; s.sin_defensa = true; s.tipos = ['Sangrado']; s.al_impactar = []; s.enemigos = [] },
@@ -238,7 +242,6 @@ const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
   'altar de sangre': (s) => { s.golpes = 1; s.tipos = []; s.propio = []; s.enemigos = []; s.al_impactar = [STUN(3, { nombre: 'Empalado', vida_pct: 5 })] },
   'marca de sangre': (s) => { s.golpes = 1; s.objetivos = 5; s.tipos = ['Sangrado']; s.propio = []; s.enemigos = []; s.al_impactar = [] },
   'frontera ancestral': (s) => { s.otra = true; s.propio = [] },
-  'penitencia': (s) => { if (!s.propio.length) s.limpia = true },
   'rueda de demolicion': (s, _t, b) => { s.enemigos = []; s.golpes = 0; s.propio = [{ nombre: 'Rueda de Demolición', turnos: 4, con: 'Fuerza', menos_ataque: String(b.bonus.Fuerza ?? 0), aplica: [STUN(2, { sin_alejar: true })] }] },
   'recuerdos dolorosos': (s) => { s.propio = [{ nombre: 'Recuerdos Dolorosos', turnos: 4, tipo: 'Sangrado' }]; s.hueco = 'menor' },
   'constriccion mortal': (s, t) => { const d = /(1d\d+) de daño/.exec(t)?.[1]; s.propio = [{ nombre: 'Constricción Mortal', turnos: 2, usos: 1, con: 'Destreza', aplica: [STUN(2, { nombre: 'Atrapado', sin_alejar: true, dano: d })] }] },
@@ -263,6 +266,19 @@ function passive(i: Input, t: string, b: Body, out: Move, no: (w: string) => Mov
   if ((m = get('por cada ataque exitoso[^.]*?ganas (\\d*)d(\\d+) en defensa[^.]*?máximo de (\\d*)d(\\d+)'))) return trait({ racha_defensa: [`d${m[2]}`, Math.max(1, Math.round((+m[4] * (+m[3] || 1)) / +m[2]))] }, `Cada acierto le da 1d${m[2]} de defensa contra ese enemigo, hasta 1d${m[4]}`)
   if ((m = get('cada ataque acertado sobre el mismo objetivo, gana un \\d*d(\\d+)[^.]*?máximo de \\d*d(\\d+)'))) return trait({ racha_ataque: [`d${m[1]}`, Math.floor(+m[2] / +m[1])] }, `Cada acierto seguido suma 1d${m[1]}, hasta 1d${m[2]}`)
   if ((m = get('por cada ataque fallido contra ti, ganas \\d*d(\\d+)')) ) return trait({ racha_fallo: [`d${m[1]}`, 4] }, `Cada fallo en su contra le da 1d${m[1]}, hasta 1d12`)
+  if (/^gracia vital$/i.test(i.name) && (m = get('obtiene (\\d*d\\d+) de Sobrearmadura'))) return trait({ escudo_cura: m[1] }, `Cada vez que cura a alguien le da ${m[1]} de sobrearmadura, si no tenía`)
+  if ((m = get('menos del 50% de HP máximo, cura un \\+(\\d+)%'))) return trait({ cura_baja: +m[1] }, `Cura un ${m[1]} % más a quien está por debajo de la mitad`)
+  if ((m = get('(\\d+)% de probabilidad de resistir efectos de estado'))) return trait({ resiste_pct: +m[1] }, `${m[1]} % de librarse de cada estado que le ponga un rival`)
+  if ((m = get('(\\d+)% de probabilidad de realizar Daño Psíquico'))) return trait({ tipo_azar: ['Psíquico', +m[1]] }, `${m[1]} % de que su golpe haga daño Psíquico`)
+  if ((m = get('por cada efecto de estado que apliques sobre un rival, ganas \\+1d(\\d+)[^]*?máximo de 1d(\\d+)'))) return trait({ marea: [`d${m[1]}`, Math.floor(+m[2] / +m[1])] }, `1d${m[1]} de ataque y defensa por cada estado que mantiene sobre ese rival, hasta 1d${m[2]}`)
+  if ((m = get('enemigo marcado sin atacarlo, obtienes \\+1d(\\d+)[^]*?máximo de \\+?1d(\\d+)'))) return trait({ acecho: [`d${m[1]}`, Math.floor(+m[2] / +m[1])] }, `Marca a un enemigo: cada turno que pasa sin atacarlo suma 1d${m[1]} y 5 % más de crítico a su próximo golpe, hasta 1d${m[2]}`)
+  if ((m = get('cada turno que no realizas acciones ofensivas, recuperas (\\d+) HP'))) return trait({ descanso: +m[1] }, `Recupera ${m[1]} de vida cada turno que no ataca`)
+  if (has(/fuerza sea superior a la constitución del oponente[^]*ignora sobrearmaduras/i)) return trait({ ciclope: true }, 'Con más Fuerza que la Constitución del rival, salta su sobrearmadura y sus reducciones')
+  if (has(/inmunidad total a daño mental y reducción de constitución/i)) return trait({ inmune: ['Psíquico', 'Constitución'] }, 'No le afectan los estados del daño Psíquico ni lo que baja su Constitución')
+  if (has(/sumar su bono de inteligencia a la tirada de iniciativa/i)) return trait({ iniciativa: b.bonus['Inteligencia'] ?? 0 }, `+${b.bonus['Inteligencia'] ?? 0} a la iniciativa`)
+  if (has(/ve reducida su fuerza en 1 punto por cada 2 puntos de diferencia/i)) return trait({ imponente: true }, 'Los enemigos con menos Fuerza pierden 1 por cada 2 de diferencia, hasta 10')
+  if (has(/mientras el bardo esté recitando/i)) return no('Falta saber cuándo está recitando')
+  if (has(/mientras pelee en una base aliada/i)) return no('Depende del lugar del combate')
   if ((m = get('al realizar un ataque exitoso, recupera (\\d*d\\d+) de vida'))) return trait({ cura_golpe: m[1] }, `Al acertar cura ${m[1]} al aliado peor parado`)
   if ((m = get('tras cada habilidad lanzada[^.]*restauran (\\d*d\\d+)'))) return trait({ cura_habilidad: m[1] }, `Sus habilidades regulares curan ${m[1]} a todos`)
   if ((m = get('que pierda vida, gana \\+(\\d*d\\d+) en su próxima defensa'))) return trait({ dolor: m[1] }, `Tras perder vida suma ${m[1]} a su próxima defensa`)
@@ -294,21 +310,22 @@ function passive(i: Input, t: string, b: Body, out: Move, no: (w: string) => Mov
 }
 
 const FX = (e: Row): string => (e.usos ? 'en su próximo ataque, ' : '') + [e.sin_atacar && 'sin atacar', e.sin_regular && 'sin acción regular', e.sin_menor && 'sin acción menor', e.sin_alejar && 'sin alejarse', e.sin_defensa && 'sin defenderse', e.vendido && 'el próximo golpe salta su defensa', e.peor && 'tira dos dados y se queda el peor',
-  e.ataque && `+${e.ataque} de ataque${e.con ? ` con ${e.con}` : ''}`, e.defensa && `+${e.defensa} de defensa`, e.menos_ataque && `−${e.menos_ataque} de ataque`, e.menos_defensa && `−${e.menos_defensa} de defensa`, e.defensa_pct && `−${e.defensa_pct} % de defensa`, e.vida_pct && `pierde ${e.vida_pct} % de vida por turno`, e.stat_pct && `−${e.stat_pct} % de ${e.stat ?? 'todo'}`, e.reduce_pct && `recibe ${e.reduce_pct} % menos`, e.dano_pct && `hace ${-e.dano_pct} % menos de daño`, e.critico_pct && `crítico desde el ${e.critico_pct} %`, e.tipo && `daño ${e.tipo}`, e.cura && `cura ${e.cura} por turno`, e.evita && 'evita el próximo ataque', e.ignora_fijos && 'ignora bonos fijos de defensa', e.obliga && 'obligado a atacarle', e.dano && `pierde ${e.dano} de vida por turno`, e.aplica?.length && `si impacta: ${e.aplica.map(FX).join('; ')}`].filter(Boolean).join(', ') + (e.usos ? '' : e.turnos < 99 ? ` durante ${e.turnos} turno${e.turnos === 1 ? '' : 's'}` : '')
+  e.ataque && `+${e.ataque} de ataque${e.con ? ` con ${e.con}` : ''}`, e.defensa && `+${e.defensa} de defensa`, e.menos_ataque && `−${e.menos_ataque} de ataque`, e.menos_defensa && `−${e.menos_defensa} de defensa`, e.defensa_pct && `−${e.defensa_pct} % de defensa`, e.vida_pct && `pierde ${e.vida_pct} % de vida por turno`, e.stat_pct && `−${e.stat_pct} % de ${e.stat ?? 'todo'}`, e.reduce_pct && `recibe ${e.reduce_pct} % menos`, e.dano_pct && `hace ${-e.dano_pct} % menos de daño${e.con ? ` con ${e.con}` : ''}`, e.critico_pct && `crítico desde el ${e.critico_pct} %`, e.tipo && `daño ${e.tipo}`, e.cura && `cura ${e.cura} por turno`, e.cura_mas && `cada curación que recibe sube ${e.cura_mas}`, e.fuente && 'el daño que recibe cura a los aliados a 2 metros', e.ignora_reduccion && 'salta las reducciones de daño', e.area && 'alcanza a todos los que tenga a tiro', e.repite && 'repite el ataque si falla', e.evita && 'evita el próximo ataque', e.ignora_fijos && 'ignora bonos fijos de defensa', e.obliga && 'obligado a atacarle', e.dano && `pierde ${e.dano} de vida por turno`, e.aplica?.length && `si impacta: ${e.aplica.map(FX).join('; ')}`].filter(Boolean).join(', ') + (e.usos ? '' : e.turnos < 99 ? ` durante ${e.turnos} turno${e.turnos === 1 ? '' : 's'}` : '')
 export function explain(s: Row): string {
-  const dice = (x: string) => x.replace(/\b1dx/g, 'otro dado igual')
+  const dice = (x: string) => x.replace(/\b1dx/g, 'otro dado igual').replace(/1dConstitución\/3/g, 'un tercio del dado de Constitución de cada uno')
   const all = (l: Row[]) => l.map(FX).join('; ')
   const who = (k: number) => k > 9 ? ' a todos los enemigos' : k > 1 ? ` hasta a ${k} enemigos` : ''
   const p = [
     s.prepara && `Prepara ${s.prepara} turno${s.prepara > 1 ? 's' : ''}${s.en_el_aire ? ' sin que puedan alcanzarlo' : ''}`,
-    s.defensa && ({ evita: 'Evita un ataque', refleja: 'Si se defiende del todo, devuelve el ataque', aguanta: 'Resiste un golpe mortal con 1 de vida', cubre: 'Recibe el golpe de un aliado', contraataca: 'Tras defender', castiga: 'Cuando un ataque no le hace daño' } as Row)[s.defensa],
+    s.defensa && ({ evita: 'Evita un ataque', refleja: 'Si se defiende del todo, devuelve el ataque', aguanta: 'Resiste un golpe mortal con 1 de vida', desvia: 'Desvía un golpe del bando a otro aliado o a sí mismo, a la mitad', anula: 'Un ataque a distancia contra el bando no hace daño', cubre: 'Recibe el golpe de un aliado', contraataca: 'Tras defender', castiga: 'Cuando un ataque no le hace daño' } as Row)[s.defensa],
     s.golpes > 0 && `${s.golpes > 1 ? `${s.golpes} golpes` : s.defensa ? 'responde con un golpe' : 'Ataque'} ${s.stat ? `de ${s.stat}` : 'normal'}${s.extra ? ` + ${s.extra}` : ''}${s.sin_bonos ? ' sin bonos' : ''}${s.tipos.length > 1 ? `, tipo al azar (${s.tipos.join(', ')})` : s.tipos[0] ? `, daño ${s.tipos[0]}` : ''}${who(s.objetivos)}`,
     s.roba_pct && `cura el daño hecho${s.roba_grupo ? ' a un aliado' : ''}`,
     s.al_impactar.length && `${s.todos ? 'si aciertan todos' : 'si impacta'}: ${all(s.al_impactar)}`,
     s.tira && `Tira ${s.tira} contra ${s.contra}`,
     s.enemigos.length && `${who(s.alcanza).replace(/^ (hasta )?a /, '$1').replace(/^./, (c) => c.toUpperCase()) || 'Un enemigo'}: ${all(s.enemigos)}`,
-    s.propio.length && `Sobre sí: ${all(s.propio)}`, s.otra && 'Hace otra acción regular este turno', s.grupo.length && `Todo el grupo: ${all(s.grupo)}`,
-    s.cura && `Cura ${s.cura}${s.cura_grupo ? ' a todos' : ''}`, s.escudo && `Sobrearmadura de ${s.escudo}${s.escudo_grupo ? ' para todos' : ''}`, s.limpia && 'quita estados negativos',
+    s.propio.length && `Sobre sí: ${all(s.propio)}`, s.otra && 'Hace otra acción regular este turno', s.grupo.length && `${s.uno ? (s.otro ? 'Otro aliado' : 'Un aliado o él mismo') : 'Todo el grupo'}: ${all(s.grupo)}${s.marca ? ' contra el enemigo marcado' : ''}`,
+    s.cura && `Cura ${s.cura}${s.azar_pct ? `, y a suertes el ${s.azar_pct.join(', ')} %,` : ''}${s.cura_grupo ? ' a todos' : s.solo ? ' a sí mismo' : ' a quien más lo necesita'}`, s.escudo && `Sobrearmadura de ${s.escudo}${s.escudo_grupo ? ' para todos' : s.uno ? ' para un aliado o él mismo' : ''}`, s.limpia && `quita estados negativos${s.uno ? ' a un aliado o a sí mismo' : s.solo ? '' : ' a todos'}`, s.limpia_dano && 'quita a todos lo que hace daño cada turno',
+    s.manda && 'otro aliado ataca en el acto', s.enfria && `quita ${s.enfria} turno a la recarga de un aliado`, s.alarga && `alarga ${s.alarga} turno una mejora`, s.revive_pct && `levanta a un caído con el ${s.revive_pct} % de su vida`, s.vida_pct && `gana un ${s.vida_pct} % de vida máxima`,
     s.empuja && `empuja ${s.empuja} m`, s.coste_pct && `cuesta ${s.coste_pct} % de vida`, s.mayor && `exige más ${s.mayor} que el rival`,
   ].filter(Boolean).map((x) => String(x).replace(/^./, (c) => c.toUpperCase())).join('. ')
   return `${dice(p)}.${s.una ? ' Una vez por combate.' : s.cd ? ` Recarga de ${s.cd} turnos.` : ''}`
@@ -330,3 +347,77 @@ function readWritten(s: Written, k: number, b: Body, from: string): Move {
 }
 /** Habilidades y pasivas que un personaje tiene en su hoja. */
 export const classMoves = (owned: Row[], b: Body): Move[] => owned.filter((t) => t.kind !== 'bono').map((t) => read({ id: t.id, name: t.name, from: t.class_name, text: String(t.body).split('\n').map((l) => /^acci[oó]n (?:regular|menor|mayor|defensiva)|^CD\b/i.test(l.trim()) ? (/por combate/i.test(l) ? 'Una vez por combate' : '') : l).join('\n'), action: t.action, cd: t.cooldown ?? +(/acci[oó]n \p{L}+[^\n|]*\|\s*(\d+) turnos/iu.exec(t.body)?.[1] ?? 0), passive: !t.action && t.cooldown == null }, b))
+
+/* ---------- Réquiems, genética y equipo ---------- */
+/** Qué hace cada nota del documento de magia. */
+const NOTES: Record<string, (s: Row, b: Body, n: number, name: string) => void> = {
+  vraek: (s, _b, _n, nombre) => { s.propio = [{ nombre, turnos: 2, usos: 1, area: true }] },
+  syrel: (s, b, turnos, nombre) => { s.grupo = [{ nombre, turnos, ataque: die(b, 'Carisma', 1, true) }] },
+  tempo: (s) => { s.manda = true }, elyra: (s) => { s.manda = true },
+  korv: (s, _b, _n, nombre) => { s.uno = true; s.grupo = [{ nombre, turnos: 2, usos: 1, ignora_reduccion: true }] },
+  crescendo: (s, b, turnos, nombre) => { s.uno = true; s.grupo = [{ nombre, turnos, ataque: `${Math.min(4, 1 + Math.floor(((b.stats.Carisma ?? 0) + (b.bonus.Carisma ?? 0)) / 15))}d5` }] },
+  dreval: (s, b, _n, nombre) => { s.propio = [{ nombre, turnos: 2, usos: 1, con: 'Carisma', ataque: die(b, 'Carisma', 1, true) }] },
+  muroth: (s, b, turnos, nombre) => { s.grupo = [{ nombre, turnos, defensa: die(b, 'Carisma', 0.5, true) }] },
+  sythar: (s, _b, turnos, nombre) => { s.grupo = [{ nombre, turnos, reduce_pct: 50 }]; s.limpia_dano = true },
+  tholn: (s) => { s.defensa = 'anula' }, thaen: (s) => { s.defensa = 'desvia' },
+  karvos: (s, _b, turnos, nombre) => { s.uno = true; s.grupo = [{ nombre, turnos, reduce_pct: 25 }] },
+  vaelor: (s, _b, turnos, nombre) => { s.grupo = [{ nombre, turnos, defensa: '1dConstitución/3' }] },
+  solven: (s, _b, _n, nombre) => { s.grupo = [{ nombre, turnos: 1, repite: true }] },
+  lumera: (s) => { s.enfria = 1 }, seraeth: (s) => { s.revive_pct = 25 },
+  velune: (s, b) => { s.cura = die(b, 'Carisma', 1, true); s.cura_grupo = true; s.alarga = 1 },
+  norei: (s) => { s.limpia = true; s.cerca = 2 },
+  miren: (s, b, turnos, nombre) => { s.uno = true; s.grupo = [{ nombre, turnos, cura: halved(b) }] },
+  auryl: (s, b) => { s.uno = true; s.escudo = String(full(b, 'Carisma')) },
+  lenia: (s, b) => { s.uno = true; s.cura = halved(b) },
+  zhakor: (s, _b, _n, nombre) => { s.tira = 'Carisma'; s.contra = 'Constitución'; s.enemigos = [STUN(1, { nombre, sin_regular: true, sin_menor: true })] },
+  carcofonia: (s, _b, turnos, nombre) => { s.alcanza = 99; s.enemigos = [{ nombre, turnos, stat_pct: 25 }] },
+  'dal segno': (s, _b, turnos, nombre) => { s.enemigos = [{ nombre, turnos, con: 'Arcano', dano_pct: -100 }] },
+  morvek: (s, _b, turnos, nombre) => { s.enemigos = [{ nombre, turnos, sin_menor: true }] },
+  brakk: (s, _b, turnos, nombre) => { s.enemigos = [{ nombre, turnos, stat_pct: 33, stat: 'Constitución' }] },
+  zhul: (s, _b, turnos, nombre) => { s.enemigos = [{ nombre, turnos, defensa_pct: 25 }] },
+}
+/** «1d(CHA)/2»: la mitad del dado y de su bono fijo. */
+const halved = (b: Body) => add(die(b, 'Carisma', 0.5, true), Math.floor((b.bonus.Carisma ?? 0) / 2) > 0 && String(Math.floor(b.bonus.Carisma / 2)))
+const blank = (name: string): Row => ({ name, hueco: 'regular', cd: 0, una: false, golpes: 0, stat: '', extra: '', objetivos: 1, tipos: [], pct: 0, al_impactar: [], propio: [], grupo: [], enemigos: [], alcanza: 1, cura: '', escudo: '', mayor: '', coste_pct: 0 })
+
+/** Réquiems, escaramuzas y magias que el personaje ha obtenido. Los que no lleva preparados empiezan sin marcar. */
+export function powerMoves(powers: Row[], b: Body): Move[] {
+  return powers.filter((p) => p.kind !== 'objeto').map((p): Move => {
+    const facts = (p.facts ?? []) as [string, string][], fact = (k: string) => facts.find(([n]) => fold(n) === k)?.[1] ?? ''
+    const requiem = p.kind === 'requiem', from = requiem ? 'Réquiem' : p.kind === 'escaramuza' ? 'Escaramuza' : p.kind === 'magia' ? 'Magia' : 'Poder'
+    const text = fact('efecto') || String(p.text ?? ''), cd = fact('recarga'), act = fold(fact('accion')), out: Move = { id: p.id, name: p.name, from, text, slot: '', says: '', idle: !p.on }
+    const no = (why: string): Move => ({ ...out, why, says: why })
+    if (p.kind === 'magia') return no('Los hechizos todavía no están en el códice')
+    if (p.kind === 'escaramuza') return no('Las escaramuzas reaccionan a movimientos, consumibles o sigilo, que aquí no se simulan')
+    const note = requiem ? NOTES[fold(p.name)] : undefined
+    if (requiem && fold(p.name) === 'aeris') return { ...out, slot: 'pasiva', traits: { iniciativa_grupo: 3 }, says: 'Todo el grupo suma 3 a la iniciativa' }
+    if (requiem && /desaf[ií]o/i.test(text) && !note) return no('Solo ayuda en tiradas de desafío')
+    if (!note) { const m = read({ id: p.id, name: p.name, from, text, action: act ? act[0].toUpperCase() + act.slice(1) : null, cd: +(/\d+/.exec(cd)?.[0] ?? 0) }, b); return { ...m, idle: !p.on } }
+    const s = blank(p.name)
+    s.una = /por combate/i.test(cd); s.cd = s.una ? 0 : +(/\d+/.exec(cd)?.[0] ?? 0)
+    if (act) s.hueco = act
+    note(s, b, +(/(\d+) turno/i.exec(fact('duracion'))?.[1] ?? 1), p.name)
+    return { ...out, slot: s.hueco, skill: s, says: explain(s) }
+  })
+}
+/** Genes con efecto en combate. Los que solo cambian estadísticas ya están en la hoja. */
+export const geneMoves = (genes: Row[]): Move[] => genes.filter((g) => !Object.keys(g.bonuses ?? {}).length).map((g, i): Move => {
+  const text = String(g.effect ?? ''), out = { id: `gen-${i}`, name: g.name, from: 'Genética', text, slot: 'pasiva' }
+  if (/recuperar instant[aá]neamente la mitad de su vida/i.test(text)) return { ...out, traits: { corazon_pct: 50 }, says: 'La primera vez que cae vuelve con la mitad de su vida' }
+  const why = /desaf[ií]o/i.test(text) ? 'Solo cambia las tiradas de desafío' : 'Gen que aún no se simula'
+  return { ...out, why, says: why }
+})
+/** Minerales puestos con un efecto propio del combate. `counted` dice cuáles ya suma la hoja. */
+export const gearMoves = (gear: Row[], counted: (text: string, kind: string) => boolean): Move[] => gear.filter((g) => g.on).flatMap((g) => ((g.minerals ?? []) as Row[]).filter((x) => x.text && !counted(x.text, g.kind)).map((x, i): Move => {
+  const text = String(x.text), out = { id: `${g.id}-${i}`, name: x.name, from: g.name, text, slot: 'pasiva' }
+  let m: RegExpExecArray | null
+  if ((m = /al sanar a alguien, el usuario recibe \+(\d*d\d+)/i.exec(text))) return { ...out, traits: { cura_propia: m[1] }, says: `Al curar a otro recupera ${m[1]}, una vez por turno` }
+  if ((m = /\+?1d(\d+) a las tiradas del usuario por cada enemigo derrotado[^]*?1d(\d+)/i.exec(text))) return { ...out, traits: { botin: [`d${m[1]}`, Math.floor(+m[2] / +m[1])] }, says: `1d${m[1]} más por cada enemigo derrotado, hasta 1d${m[2]}` }
+  const why = /sigilo/i.test(text) ? 'Depende del sigilo, que no se simula' : 'Mineral que aún no se simula'
+  return { ...out, why, says: why }
+}))
+/** Todo lo que un personaje lleva al combate. */
+export const heroMoves = (v: Row, b: Body, counted: (text: string, kind: string) => boolean): Move[] => {
+  const list = (x: unknown): Row[] => typeof x === 'string' ? JSON.parse(x || '[]') : Array.isArray(x) ? x : []
+  return [...powerMoves(list(v.sheet.powers_json), b), ...classMoves(v.owned, b), ...geneMoves(list(v.sheet.genes_json)), ...gearMoves(list(v.sheet.gear_json), counted)]
+}

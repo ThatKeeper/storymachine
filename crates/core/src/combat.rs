@@ -23,6 +23,10 @@ pub struct Effect {
     /// Daño que sufre al empezar cada turno y estados que pone su próximo ataque si impacta.
     pub dano: String, pub aplica: Vec<Effect>,
     pub vendido: bool, pub sin_defensa: bool, pub peor: bool, pub ignora_fijos: bool,
+    /// Su ataque salta lo que reduce el daño, llega a todos los que alcanza o se repite si falla.
+    pub ignora_reduccion: bool, pub area: bool, pub repite: bool,
+    /// Lo que se suma a cada curación que recibe; el daño que sufre cura al bando de quien lo marcó; quién puso el estado.
+    pub cura_mas: String, pub fuente: bool, pub de: String,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,6 +42,8 @@ pub struct Fighter {
     pub dice: BTreeMap<String, String>, pub weapons: Vec<Value>, pub reduce: i64,
     /// Criatura del bestiario o portador de una maldición (daños Anómalo y Sagrado).
     pub anomalous: bool,
+    /// Suma a la iniciativa y probabilidad (%) de librarse de un estado que le pone un rival.
+    pub ini: i64, pub resist: i64,
     pub used_regular: bool, pub used_minor: bool, pub used_defense: bool,
     pub absolute: bool, pub lose_turn: bool, pub downed: Option<i64>, pub healed: i64, pub out: bool,
     pub cds: BTreeMap<String, i64>, pub effects: Vec<Effect>, pub immune: BTreeMap<String, i64>,
@@ -93,7 +99,7 @@ impl Combat {
         self.fighters.push(f);
         Ok(())
     }
-    fn initiative(&mut self, f: &Fighter) -> i64 { self.rng.die(20) + f.stat("Destreza") / 10 }
+    fn initiative(&mut self, f: &Fighter) -> i64 { self.rng.die(20) + f.stat("Destreza") / 10 + f.ini }
 
     pub fn start(&mut self) -> Res<()> {
         if self.started { return err("El combate ya empezó."); }
@@ -267,6 +273,8 @@ impl Combat {
             self.fighters[t].used_defense = true;
             let cd = int(r, "/combate/cd/esquivar", 1);
             self.fighters[t].cds.insert("esquivar".into(), cd + 1);
+        } else if def.armor > 0 && !sacrifice {
+            line += ". La sobrearmadura no se defiende";
         } else if !sacrifice && ty["ignora_defensa"] != true && a.reaction != "ninguna" {
             let (cf, cn) = (def.faces("Constitución"), def.dice_n("Constitución"));
             let mut d = def.throw("Constitución", &mut self.rng);
@@ -298,9 +306,10 @@ impl Combat {
         if crit && dmg > 0 { dmg = round_half(dmg, 100 + int(ty, "/critico_bono_pct", int(r, "/combate/critico_bono_pct", 25))); line += ". Crítico"; }
         if def.anomalous { dmg *= int(ty, "/multiplica_vs_anomalo", 1); }
         dmg = round_half(dmg, pct * a.pct.unwrap_or(100) / 100);
-        let (more, less) = (mine.iter().map(|e| e.dano_pct).sum::<i64>(), def.effects.iter().map(|e| e.reduce_pct).sum::<i64>().min(90));
+        let through = mine.iter().any(|e| e.ignora_reduccion);
+        let (more, less) = (mine.iter().map(|e| e.dano_pct).sum::<i64>(), if through { 0 } else { def.effects.iter().map(|e| e.reduce_pct).sum::<i64>().min(90) });
         if more != 0 || less > 0 { dmg = round_half(round_half(dmg, (100 + more).max(0)), 100 - less); }
-        if def.reduce > 0 && dmg > 0 { let cut = def.reduce.min(dmg); dmg -= cut; line += &format!(". Su equipo reduce {cut}"); }
+        if def.reduce > 0 && dmg > 0 && !through { let cut = def.reduce.min(dmg); dmg -= cut; line += &format!(". Su equipo reduce {cut}"); }
         self.say(format!("{line}. {}", if dmg > 0 { format!("{dmg} de daño.") } else { "Sin daño.".into() }));
         if dmg > 0 {
             let shielded = self.fighters[t].armor > 0;
@@ -312,8 +321,15 @@ impl Combat {
         Ok(dmg)
     }
 
+    /// Quien resiste estados tira por librarse de cada uno.
+    pub(crate) fn shrug(&mut self, t: usize) -> bool {
+        if self.fighters[t].resist <= 0 || self.rng.die(100) > self.fighters[t].resist { return false; }
+        let m = format!("{} resiste el estado.", self.fighters[t].name); self.say(m);
+        true
+    }
     pub(crate) fn effect(&mut self, t: usize, kind: &str, e: &Value, weak: Option<&str>, shielded: bool) -> Res<()> {
         if e.is_null() || !self.fighters[t].active() || self.fighters[t].immune.get(kind).is_some_and(|x| *x > 0) { return Ok(()); }
+        if self.shrug(t) { return Ok(()); }
         let mut ef: Effect = serde_json::from_value(e.clone())?;
         // La sobrearmadura solo deja pasar lo que bloquea acciones.
         if shielded && !(ef.sin_regular || ef.sin_menor || ef.sin_atacar) { return Ok(()); }
@@ -334,6 +350,8 @@ impl Combat {
             f.armor -= d;
             let broken = f.armor <= 0;
             f.armor = f.armor.max(0);
+            // Desde que se rompe hay que esperar para llevar otra.
+            if broken { f.cds.insert("sobrearmadura".into(), int(r, "/combate/cd/sobrearmadura", 5)); }
             let m = if broken { format!("La sobrearmadura de {} se rompe y absorbe el resto.", f.name) } else { format!("La sobrearmadura de {} aguanta con {}.", f.name, f.armor) };
             self.say(m);
             return;

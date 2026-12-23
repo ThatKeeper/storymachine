@@ -57,6 +57,12 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Laboratorio: la vida de una criatura no está en los documentos. Se usa la regla de los personajes, (caras × dados + bono de Constitución) × 5, y se puede cambiar en cada criatura.
 - Laboratorio: con varios dados (3d25), es crítico pasar del 75 % del total posible, pifia si todos salen 1 y defensa máxima si todos salen al máximo.
 - Laboratorio: el 1d2 decide el ataque básico. Una mejora ligada a una estadística solo se usa si salió ese tipo de ataque. El ataque de sacrificio queda para el modo normal.
+- Laboratorio: cuentan también los réquiems que lleva en repertorio, los genes y los minerales con efecto propio en combate. Los réquiems que tiene sin llevar aparecen sin marcar.
+- Laboratorio: un personaje pega con la estadística que más daño espera hacer. Otra solo si esa no llega a nadie o si rinde al menos un 15 % más.
+- Laboratorio: «un aliado» incluye al propio cantor, salvo que el texto lo excluya (como Elyra). «1d(CHA)/2» es la mitad del dado y de su bono fijo.
+- Laboratorio: la curación de Fuente de Vida se reparte: primero al aliado que está peor y lo que sobra, al siguiente.
+- Laboratorio: la Fuerza que quita Presencia Aplastante se descuenta desde el principio del combate.
+- La sobrearmadura no se defiende, no se suma y, desde que se rompe, su dueño espera 5 turnos para llevar otra. Vale en la mesa y en el laboratorio.
 - Laboratorio: todos empiezan a 0 metros. El sigilo, las invocaciones, los objetos de un uso y los hechizos no se simulan, y la habilidad que depende de ellos lo dice.
 
 ## Sin automatizar

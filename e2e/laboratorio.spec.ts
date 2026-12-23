@@ -28,3 +28,19 @@ test('personajes contra criaturas, en autocacería o en normal, y con varios tam
   await page.setViewportSize({ width: 390, height: 844 }); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   expect(errors).toEqual([])
 })
+
+test('los réquiems que lleva y su mejor estadística cuentan en el laboratorio', async ({ page }) => {
+  await page.goto('/#/mundo'); await page.getByRole('button', { name: 'Crear ficha' }).first().click()
+  const d = page.getByRole('dialog'); await d.getByLabel('Nombre').fill('Cantor'); await d.getByRole('button', { name: 'Crear ficha' }).click()
+  await expect(page).toHaveURL(/personajes\//); const url = page.url(); await page.goto(`${url}/obtenido`)
+  await page.getByRole('button', { name: 'Crear hoja de nivel 0' }).click(); await page.getByRole('button', { name: 'Añadir réquiem' }).click()
+  await page.getByRole('button', { name: 'Añadir Auryl' }).click(); await page.getByRole('button', { name: 'Añadir Lenia' }).click(); await page.keyboard.press('Escape')
+  for (const left of [1, 0]) { await page.getByRole('button', { name: 'Llevar', exact: true }).first().click(); await expect(page.getByRole('button', { name: 'Llevar', exact: true })).toHaveCount(left) }
+  await page.goto('/#/laboratorio')
+  const a = page.getByRole('region', { name: 'Aliados' })
+  await a.getByLabel('Añadir personaje').selectOption({ label: 'Cantor' }); await a.getByText(/habilidades en juego/).click()
+  await expect(a.locator('.moves')).toContainText('para un aliado o él mismo'); await expect(a.getByRole('checkbox', { name: /Auryl/ })).toBeChecked()
+  await page.getByRole('region', { name: 'Enemigos' }).getByRole('button', { name: 'Escribir a mano' }).click()
+  await page.getByLabel('Combates').fill('100'); await page.getByRole('button', { name: /^Simular/ }).click()
+  await expect(page.locator('.lab-used')).toContainText('Auryl'); await expect(page.locator('.lab-used')).toContainText('Golpes de')
+})
