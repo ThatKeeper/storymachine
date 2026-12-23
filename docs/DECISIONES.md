@@ -59,11 +59,17 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Laboratorio: el 1d2 decide el ataque básico. Una mejora ligada a una estadística solo se usa si salió ese tipo de ataque. El ataque de sacrificio queda para el modo normal.
 - Laboratorio: cuentan también los réquiems que lleva en repertorio, los genes y los minerales con efecto propio en combate. Los réquiems que tiene sin llevar aparecen sin marcar.
 - Laboratorio: un personaje pega con la estadística que más daño espera hacer. Otra solo si esa no llega a nadie o si rinde al menos un 15 % más.
-- Laboratorio: «un aliado» incluye al propio cantor, salvo que el texto lo excluya (como Elyra). «1d(CHA)/2» es la mitad del dado y de su bono fijo.
+- Laboratorio: «un aliado» incluye al propio cantor, salvo que el texto lo excluya (como Elyra). Confirmado por el autor. Gracia Vital es la excepción: no da sobrearmadura a quien cura. «1d(CHA)/2» es la mitad del dado y de su bono fijo.
 - Laboratorio: la curación de Fuente de Vida se reparte: primero al aliado que está peor y lo que sobra, al siguiente.
 - Laboratorio: la Fuerza que quita Presencia Aplastante se descuenta desde el principio del combate.
 - La sobrearmadura no se defiende, no se suma y, desde que se rompe, su dueño espera 5 turnos para llevar otra. Vale en la mesa y en el laboratorio.
-- Laboratorio: todos empiezan a 0 metros. El sigilo, las invocaciones, los objetos de un uso y los hechizos no se simulan, y la habilidad que depende de ellos lo dice.
+- Laboratorio: todos empiezan a 0 metros. Las invocaciones, los objetos de un uso y los hechizos no se simulan, y la habilidad que depende de ellos lo dice.
+- Sigilo: se tira 1d20 con Inteligencia contra el escondite del lugar (10 si no se cambia). Los personajes pueden esconderse si su equipo lo permite; las criaturas, solo si su ficha lo dice. Buscar puede cualquiera.
+- Sigilo: el documento no dice qué protege. Se entiende que a quien está escondido solo le llegan los ataques en área.
+- Sigilo: vale atacar con cualquier estadística. Solo el primer golpe, o todo el ataque en área, salta la defensa. En Tormenta de Ejecución el rival se defiende de cada golpe, como dice su texto.
+- Sigilo: «-1 el CD para entrar en sigilo» de los Kionomo es un turno menos de espera, como en el resto de acciones. Lo mismo dicen los Ninfeé, pero la casta no se guarda en la ficha y no se cuenta.
+- Sigilo: dos armas con Thalvior suman las dos, igual que los demás dados del equipo.
+- Sin simular en el sigilo: Contraesquema, Plata Zorruna, el +1d2 al esquivar de los Elfos y las escaramuzas.
 
 ## Sin automatizar
 - Las habilidades de clase se muestran en la mesa, pero sus efectos se aplican a mano. Solo el laboratorio las usa.

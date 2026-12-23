@@ -259,7 +259,7 @@ impl App {
                 drop(c); // la simulación no bloquea la base de datos
                 let m: Vec<lab::Member> = serde_json::from_value(a["members"].clone())?;
                 let seed = a["seed"].as_str().and_then(|x| x.parse().ok()).unwrap_or_else(|| dice::Rng::from_entropy().0);
-                lab::battle(&m, a["runs"].as_u64().unwrap_or(500) as usize, seed, &r)?
+                lab::battle(&m, a["runs"].as_u64().unwrap_or(500) as usize, seed, a["escondite"].as_i64().unwrap_or(10).clamp(0, 30), &r)?
             }
             "discord.split" => json!(text::split_message(s(a, "text")?, 2000)),
             "discord.save" => discord_save(&mut c, a)?,

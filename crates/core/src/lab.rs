@@ -1,6 +1,6 @@
 //! Laboratorio: combates por bandos. Las tiradas, los críticos y los estados los resuelve `combat`;
 //! aquí se decide qué hace cada uno en su turno y se cuentan los resultados.
-use crate::{combat::{int, round_half, Attack, Combat, Effect, Fighter}, dice::{roll, Rng}, docs::STATS, err, Res};
+use crate::{combat::{int, round_half, Attack, Combat, Effect, Fighter}, dice::{challenge, roll, Rng}, docs::STATS, err, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -32,6 +32,24 @@ pub struct Skill {
     pub segundo_pct: i64, pub otra: bool,
     /// Defensivas: evita, refleja, aguanta, cubre, contraataca (siempre) o castiga (solo si el ataque no le hizo daño).
     pub defensa: String,
+    /// Sigilo: `oculta` esconde (`tras_atacar` o `total`), `no_rompe` pega sin salir de él, `pide_sigilo` exige estar escondido.
+    /// `se_defiende`: aunque salga del sigilo, el rival se defiende. `si_sangra`: dados de más contra quien sangra.
+    pub oculta: String, pub no_rompe: bool, pub pide_sigilo: bool, pub se_defiende: bool, pub si_sangra: String,
+}
+/// Lo que cambia esconderse y descubrir a quien se esconde.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stealth {
+    /// Puede esconderse; aunque no haya dónde; como acción menor. Ventaja (en negativo, desventaja), dados y fijo que suma a la tirada.
+    pub entra: bool, pub siempre: bool, pub menor: bool, pub ventaja: i64, pub bono: String, pub mas: i64,
+    /// Dificultad propia, turnos que cambia la espera, recarga propia y entradas tras las que la siguiente sale sola.
+    pub dif: i64, pub espera: i64, pub recarga: i64, pub gratis: i64,
+    /// Escondido: dificultad de más para encontrarlo, dados que resta a quien lo busca, vida por turno, dados y tipo de su golpe.
+    pub oculto: i64, pub oculto_dado: String, pub cura: i64, pub golpe: String, pub tipo: String,
+    /// Los golpes desde sigilo contra él no tienen ventaja ninguna.
+    pub centinela: bool,
+    /// Al buscar: ventaja, dados, fijo, si puede usar Destreza, recarga si lo hace como acción menor, metros en los que nadie se le esconde y gritos que descubren a 2 m.
+    pub ve_ventaja: i64, pub ve_bono: String, pub ve_mas: i64, pub ve_destreza: bool, pub ve_menor: i64, pub ve_cerca: i64, pub eco: i64,
 }
 /// Rasgos que siempre están activos y no caben en un estado.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -63,6 +81,7 @@ pub struct Traits {
     /// Vida que recupera si no ataca, golpes que saltan escudos, vida con que vuelve tras caer y dado por derrotado.
     pub descanso: i64, pub ciclope: bool, pub corazon_pct: i64, pub botin: (String, i64),
     pub iniciativa: i64, pub iniciativa_grupo: i64, pub imponente: bool, pub reduce: i64,
+    pub sigilo: Stealth,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -76,8 +95,11 @@ pub struct Member {
 }
 #[derive(Clone, Default)]
 struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<String, usize>, rolls: [usize; 2], with: BTreeMap<String, usize> }
+/// Escondido: su tirada, turnos que lleva, turnos que le quedan (0: hasta que ataque), si atacar no lo descubre y si ya atacó así.
 #[derive(Clone, Default)]
-struct Live { ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
+struct Hid { roll: i64, turns: i64, left: i64, firm: bool, loud: bool }
+#[derive(Clone, Default)]
+struct Live { hid: Option<Hid>, hides: i64, cries: i64, quiet: bool, mark: Option<usize>, ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
 
 /// Rachas: aciertos seguidos al atacar, aciertos que dan defensa y ataques fallados en su contra.
 const HIT: u8 = 0; const WARD: u8 = 1; const MISS: u8 = 2;
@@ -105,15 +127,15 @@ fn above(m: f64, v: f64) -> (f64, f64) {
 #[derive(Clone, Copy, Default)]
 struct Est { e: f64, hit: f64, kill: f64 }
 #[derive(Clone)]
-enum Do { Hit(usize), Skill(usize), Sacrifice(usize) }
+enum Do { Hit(usize), Skill(usize), Sacrifice(usize), Hide, Seek(usize) }
 #[derive(Clone)]
 struct Plan { what: Do, to: Vec<usize>, walk: i64, value: f64 }
 
 /// Lo que la estimación pregunta sin parar a las reglas, leído una sola vez.
-struct Known { kinds: Vec<(String, bool, bool, i64, i64)>, reach: Vec<(i64, i64)>, limit: i64, plain: Vec<bool> }
+struct Known { kinds: Vec<(String, bool, bool, i64, i64)>, reach: Vec<(i64, i64)>, limit: i64, plain: Vec<bool>, hide: i64 }
 impl Known {
-    fn new(m: &[Member], r: &Value) -> Self {
-        Known { kinds: r["tipos_de_dano"].as_object().into_iter().flatten().map(|(k, t)| (k.clone(), t["ignora_defensa"] == true, t["ignora_fijos"] == true, int(t, "/ignora_const_pct", 0), int(t, "/multiplica_vs_anomalo", 1))).collect(),
+    fn new(m: &[Member], r: &Value, hide: i64) -> Self {
+        Known { hide, kinds: r["tipos_de_dano"].as_object().into_iter().flatten().map(|(k, t)| (k.clone(), t["ignora_defensa"] == true, t["ignora_fijos"] == true, int(t, "/ignora_const_pct", 0), int(t, "/multiplica_vs_anomalo", 1))).collect(),
             reach: STATS.iter().map(|s| (int(r, &format!("/combate/rangos/{s}/0"), 0), int(r, &format!("/combate/rangos/{s}/1"), 1))).collect(), limit: int(r, "/combate/limite_metros", 5),
             plain: m.iter().map(|x| { let t = &x.rasgos; t.furia.is_empty() && !t.grito && t.metro.1 == 0 && t.remate == 0 && t.sangre == 0 && t.racha_ataque.1 == 0 && t.racha_fallo.1 == 0 && t.companero.1 == 0 && t.racha_defensa.1 == 0 && t.dolor.is_empty() && t.contra_magia.is_empty() && t.lejos.is_empty() && t.marea.1 == 0 && t.acecho.1 == 0 && t.botin.1 == 0 }).collect() }
     }
@@ -137,9 +159,10 @@ impl Battle<'_> {
 
     /// Dados que dependen del momento: furia, rachas, distancia, sangrado.
     fn moment(&self, i: usize, t: usize, stat: &str) -> String {
-        if self.k.plain[self.who(i)] { return String::new(); }
+        let dark = if self.sneaks(i, t) { self.ambush(i) } else { String::new() };
+        if self.k.plain[self.who(i)] { return dark; }
         let (tr, f, d) = (&self.mem(i).rasgos, self.f(i), self.dist(i, t));
-        let mut out: Vec<String> = vec![];
+        let mut out: Vec<String> = if dark.is_empty() { vec![] } else { vec![dark] };
         let lost = (f.hp_max - f.hp) * 4 / f.hp_max.max(1);
         if lost > 0 && !tr.furia.is_empty() && (tr.furia_stat.is_empty() || tr.furia_stat == stat) { out.extend(std::iter::repeat_n(tr.furia.clone(), if tr.furia_max > 0 { lost.min(tr.furia_max) } else { lost } as usize)); }
         if tr.grito && f.hp * 2 < f.hp_max && d <= 1 { out.push("1dDestreza".into()); }
@@ -169,7 +192,9 @@ impl Battle<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn est(&self, i: usize, t: usize, stat: &str, extra: &str, plain: bool, open: bool, kind: &str, cap: bool) -> Est {
+    fn est(&self, i: usize, t: usize, stat: &str, extra: &str, plain: bool, open: bool, kind: &str, cap: bool) -> Est { self.est_as(i, t, stat, extra, plain, open || self.sneaks(i, t), kind, cap) }
+    #[allow(clippy::too_many_arguments)]
+    fn est_as(&self, i: usize, t: usize, stat: &str, extra: &str, plain: bool, open: bool, kind: &str, cap: bool) -> Est {
         let (a, d) = (self.f(i), self.f(t));
         let (_, open_ty, raw, pierce, anom) = self.k.kinds.iter().find(|k| k.0 == kind).map_or(("", false, false, 0, 1), |k| (k.0.as_str(), k.1, k.2, k.3, k.4));
         let (mut m, mut v) = { let (n, f) = (a.dice_n(stat) as f64, a.faces(stat) as f64); (n * (f + 1.0) / 2.0 + if plain { 0.0 } else { a.fixed(stat) as f64 }, n * (f * f - 1.0) / 12.0) };
@@ -213,9 +238,9 @@ impl Battle<'_> {
     /// Objetivos a los que puede dirigir un ataque desde donde queda.
     fn targets(&self, i: usize, stat: &str, reach: Option<(i64, i64)>, area: bool, walk: i64) -> Vec<usize> {
         let (lo, hi) = reach.unwrap_or_else(|| self.reach(i, stat));
-        let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.foes(i).into_iter().find(|j| self.f(*j).id == e.obliga));
+        let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.foes(i).into_iter().find(|j| self.f(*j).id == e.obliga && !self.hidden(*j)));
         self.foes(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
-            .filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect()
+            .filter(|t| area || !self.hidden(*t)).filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect()
     }
     /// Cuánto daño esperado por turno hace cada combatiente. En combates grandes se repasa entero una vez por ronda
     /// y, entre medias, solo el que actúa: apenas cambia y es lo más caro de calcular.
@@ -253,7 +278,7 @@ impl Battle<'_> {
         let mut x = x + f.effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| self.mean(i, &e.cura_mas)).sum::<f64>();
         if tr.cura_baja > 0 && f.hp * 2 < f.hp_max { x *= 1.0 + tr.cura_baja as f64 / 100.0; }
         x.min((f.hp_max - f.hp) as f64) * if f.hp * 3 < f.hp_max { 1.3 } else { 1.0 }
-            + if tr.escudo_cura.is_empty() || f.armor > 0 { 0.0 } else { self.cover(i, t, self.mean(i, &tr.escudo_cura), left) }
+            + if tr.escudo_cura.is_empty() || t == i || f.armor > 0 { 0.0 } else { self.cover(i, t, self.mean(i, &tr.escudo_cura), left) }
             + if tr.cura_propia.is_empty() || t == i || self.live[self.who(i)].sap { 0.0 } else { self.mean(i, &tr.cura_propia).min((self.f(i).hp_max - self.f(i).hp) as f64) }
     }
     /// El estado con las cifras que dependen de quien lo recibe ya resueltas.
@@ -359,6 +384,7 @@ impl Battle<'_> {
     /// Lo que se espera ganar con una habilidad ahora mismo, y a quién va.
     fn judge(&self, i: usize, k: usize, left: f64) -> Option<Plan> {
         let s = &self.mem(i).habilidades[k];
+        if s.pide_sigilo && !self.hidden(i) { return None; }
         let mut best: Option<Plan> = None;
         let team = self.allies(i);
         // Efectos que no dependen de acertar.
@@ -379,6 +405,7 @@ impl Battle<'_> {
             if !s.escudo.is_empty() { let x = self.mean(i, &s.escudo); base += rate * if s.escudo_grupo { team.iter().map(|t| self.cover(i, *t, x, left)).sum::<f64>() } else { self.cover(i, i, x, left) }; }
             if s.limpia || s.limpia_dano { base += team.iter().filter(|t| !s.solo || **t == i).map(|t| self.cleanse(i, *t, s, left)).sum::<f64>(); }
         }
+        if s.oculta == "total" && !self.hidden(i) && !self.watched(i) && self.foes(i).iter().all(|t| self.beats(i, *t, &s.mayor)) { base += self.lurk(i, 13 + self.wit(i), left) * (1.0 + 0.7 * (left - 1.0).clamp(0.0, 2.0)); }
         if s.manda { base += self.helper(i).map_or(0.0, |x| x.1.value); }
         if s.enfria > 0 { base += self.cooling(i).map_or(0.0, |t| self.threat[t] * 0.15); }
         if s.revive_pct > 0 { base += self.fallen(i).iter().map(|t| self.f(*t).hp_max as f64 * (0.35 + s.revive_pct as f64 / 100.0)).fold(0.0, f64::max); }
@@ -392,11 +419,12 @@ impl Battle<'_> {
         let (stat, extra, kind) = self.swing(i, s);
         let n = s.objetivos.max(1) as usize;
         for w in if s.hueco == "menor" { vec![0] } else { self.walks(i) } {
-            let mut each: Vec<(usize, f64)> = if hits { self.targets(i, &stat, s.alcance, n > 1, w) } else { self.foes(i) }.into_iter().filter(|t| self.beats(i, *t, &s.mayor)).map(|t| {
+            let mut each: Vec<(usize, f64)> = if hits { self.targets(i, &stat, s.alcance, n > 1, w) } else { self.foes(i).into_iter().filter(|t| s.alcanza > 9 || !self.hidden(*t)).collect() }.into_iter().filter(|t| self.beats(i, *t, &s.mayor)).map(|t| {
                 let mut v = 0.0;
                 let mut p = 1.0;
                 if hits {
-                    let e = self.est(i, t, &stat, &extra, s.sin_bonos, s.sin_defensa, &kind, true);
+                    let extra = self.bloody(t, s, &extra);
+                    let e = self.est_as(i, t, &stat, &extra, s.sin_bonos, s.sin_defensa || self.sneaks(i, t) && !s.se_defiende, &kind, true);
                     let pct = if s.pct > 0 { s.pct as f64 / 100.0 } else { 1.0 };
                     // Los golpes se suman, pero no más allá de la vida que queda.
                     let k = if n > 1 && s.golpes > 1 { 1.0 } else { s.golpes as f64 };
@@ -484,7 +512,7 @@ impl Battle<'_> {
         self.c.heal(t, x, true, self.r);
         let w = self.who(i);
         self.out[w].healed += (self.f(t).hp - before).max(0);
-        if !tr.escudo_cura.is_empty() && self.f(t).active() && self.f(t).armor == 0 { let a = self.throw(i, &tr.escudo_cura); self.shield(t, a); }
+        if !tr.escudo_cura.is_empty() && t != i && self.f(t).active() && self.f(t).armor == 0 { let a = self.throw(i, &tr.escudo_cura); self.shield(t, a); }
         if !tr.cura_propia.is_empty() && t != i && self.f(i).active() && !self.live[w].sap {
             self.live[w].sap = true;
             let (y, had) = (self.throw(i, &tr.cura_propia), self.f(i).hp);
@@ -513,11 +541,15 @@ impl Battle<'_> {
     #[allow(clippy::too_many_arguments)]
     fn hit(&mut self, i: usize, mut t: usize, stat: &str, extra: &str, kind: &str, mut a: Attack, back: bool) -> Res<i64> {
         if !self.f(i).active() || !self.f(t).active() { return Ok(0); }
-        let open = a.mode == "sacrificio";
+        let hid = !back && self.hidden(i);
+        let sneak = hid && a.mode != "defendido" && self.sneaks(i, t);
+        if sneak { a.mode = "sigilo"; }
+        let open = sneak || a.mode == "sacrificio";
         let kind = self.f(i).effects.iter().rev().find(|e| !e.tipo.is_empty() && (e.con.is_empty() || e.con == stat)).map_or(kind.to_string(), |e| e.tipo.clone());
         let (odd, p) = self.mem(i).rasgos.tipo_azar.clone();
         let kind = if p > 0 && self.c.rng.die(100) <= p { odd } else { kind };
         let kind = if kind == "Sagrado" && !self.f(t).anomalous { "Normal".to_string() } else { kind };
+        let kind = if hid && !self.mem(i).rasgos.sigilo.tipo.is_empty() { self.mem(i).rasgos.sigilo.tipo.clone() } else { kind };
         let extra0 = extra.to_string();
         let extra = join(extra, &self.moment(i, t, stat));
         let ready = |b: &Self, x: usize, what: &str| if b.f(x).used_defense || b.f(x).lose_turn { None } else { b.mem(x).habilidades.iter().enumerate().find(|(k, s)| s.hueco == "defensiva" && s.defensa == what && b.can(x, *k) && b.beats(x, i, &s.mayor)).map(|(k, _)| k) };
@@ -562,7 +594,7 @@ impl Battle<'_> {
         let mirror = if severe && !back && !a.area { ready(self, t, "refleja") } else { None };
         let mut reaction = "";
         let f = self.f(t);
-        if mirror.is_none() && !a.area && a.reaction != "ninguna" && a.reaction != "defiende" && !f.used_defense && !f.lose_turn && !f.cds.contains_key("esquivar") {
+        if mirror.is_none() && !hid && !a.area && a.reaction != "ninguna" && a.reaction != "defiende" && !f.used_defense && !f.lose_turn && !f.cds.contains_key("esquivar") {
             // Esquivar compensa si deja menos daño que defender.
             let raw = self.est(i, t, stat, &extra, a.plain, true, &kind, false).e;
             let md = f.stat("Destreza") / int(self.r, "/desafio/puntos_por_modificador", 10).max(1);
@@ -594,6 +626,8 @@ impl Battle<'_> {
         for e in &mut self.c.fighters[t].effects { if e.de.is_empty() && !had.contains(&e.nombre) { e.de = me.clone(); } }
         *self.out[wm].with.entry(stat.into()).or_default() += 1;
         self.live[wm].struck = true;
+        self.live[wm].mark = Some(t_who);
+        if hid { *self.out[wm].used.entry("Ataque desde sigilo".into()).or_default() += 1; if !a.area { self.expose(i); } }
         if let Some(p) = &mut self.live[wm].prey { if p.0 == t_who { p.1 = -1; } }
         self.live_mut(t).pain = false;
         if reaction == "" && !open { if let Some(x) = self.mem(t).rasgos.ante.get(&kind).copied().filter(|_| d > 0) {
@@ -641,6 +675,7 @@ impl Battle<'_> {
     /// Alguien llega a 0: puede que un rasgo o una habilidad lo mantenga con 1 de vida.
     fn fall(&mut self, t: usize) {
         let w = self.who(t);
+        self.live[w].hid = None;
         let back = self.m[w].rasgos.corazon_pct;
         if back > 0 && !self.live[w].heart {
             self.live[w].heart = true;
@@ -672,12 +707,14 @@ impl Battle<'_> {
         for (x, &t) in to.iter().enumerate() {
             let pct = if x > 0 && s.segundo_pct > 0 { s.segundo_pct } else { s.pct };
             let mut landed = 0;
-            for _ in 0..per { let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; if d > 0 { landed += 1; dealt += d; } }
+            let extra = self.bloody(t, s, &extra);
+            for _ in 0..per { let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else if s.se_defiende { "defendido" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; if d > 0 { landed += 1; dealt += d; } }
             if landed > 0 && (!s.todos || landed == per) {
                 for e in &s.al_impactar { self.put(i, t, e); }
                 if s.empuja > 0 && self.f(t).active() { let dir = (self.f(t).pos - self.f(i).pos).signum(); let dir = if dir == 0 { if self.f(i).side == "A" { 1 } else { -1 } } else { dir }; let lim = int(self.r, "/combate/limite_metros", 5); self.c.fighters[t].pos = (self.f(t).pos + dir * s.empuja).clamp(-lim, lim); }
             }
         }
+        if !back { self.expose(i); }
         if s.roba_pct > 0 && dealt > 0 && self.f(i).active() { let t = if s.roba_grupo { self.allies(i).into_iter().min_by_key(|x| self.f(*x).hp * 100 / self.f(*x).hp_max).unwrap_or(i) } else { i }; self.heal(i, t, round_half(dealt, s.roba_pct)); }
         Ok(())
     }
@@ -716,7 +753,8 @@ impl Battle<'_> {
         if s.enfria > 0 { if let Some(t) = self.cooling(i) { let w = self.who(t); if let Some(v) = self.live[w].ready.values_mut().filter(|v| **v < 900).max() { *v -= s.enfria; } } }
         if s.alarga > 0 { for t in self.allies(i) { if let Some(e) = self.c.fighters[t].effects.iter_mut().find(|e| !harmful(e) && e.turnos < 900 && e.usos == 0) { e.turnos += s.alarga; break; } } }
         if s.manda { if let Some((t, p)) = self.helper(i) { let n = self.f(t).name.clone(); self.c.say(format!("{n} ataca fuera de su turno.")); let was = self.f(t).used_regular; self.blow(t, &p)?; self.c.fighters[t].used_regular = was; } }
-        if s.golpes > 0 { self.swing_all(i, &s, to, false)?; }
+        if s.oculta == "total" { let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, 4, true); }
+        if s.golpes > 0 { let w = self.who(i); self.live[w].quiet = s.no_rompe; self.swing_all(i, &s, to, false)?; self.live[w].quiet = false; }
         if !s.enemigos.is_empty() { for &t in to {
             if !s.tira.is_empty() { let (a, b) = (self.throw(i, &format!("1d{}", s.tira)), self.throw(t, &format!("1d{}", if s.contra.is_empty() { "Constitución" } else { &s.contra }))); if a <= b { let x = self.f(t).name.clone(); self.c.say(format!("{x} lo resiste ({a} contra {b}).")); continue; } }
             for e in &s.enemigos { self.put(i, t, e); }
@@ -749,6 +787,7 @@ impl Battle<'_> {
         // Carnífice alcanza a un segundo objetivo; un ataque en área, a todos los que tenga a tiro.
         let more = self.targets(i, &s.stat, None, wide, 0).into_iter().filter(|x| *x != t).take(if wide { 16 } else if s.kind == "Carnífice" { 1 } else { 0 });
         for t in more.collect::<Vec<_>>() { self.hit(i, t, &s.stat, &extra, &s.kind, Attack { area: wide, ..Default::default() }, false)?; }
+        self.expose(i);
         if sac {
             if !m.rasgos.sacrificio_libre { self.c.fighters[i].cds.insert("sacrificio".into(), int(self.r, "/combate/cd/sacrificio", 3) + 1); }
             *self.out[w].used.entry("Ataque de sacrificio".into()).or_default() += 1;
@@ -756,8 +795,127 @@ impl Battle<'_> {
         }
         Ok(())
     }
-    /// Al acabar su turno: descanso de quien no atacó y presa a la que acecha.
+    /* ---------- Sigilo ---------- */
+    fn hidden(&self, i: usize) -> bool { self.live[self.who(i)].hid.is_some() }
+    /// Su ataque contra `t` salta la defensa por venir desde el sigilo.
+    fn sneaks(&self, i: usize, t: usize) -> bool { self.hidden(i) && !self.mem(t).rasgos.sigilo.centinela }
+    fn wit(&self, i: usize) -> i64 { self.f(i).stat("Inteligencia") / int(self.r, "/desafio/puntos_por_modificador", 10).max(1) }
+    /// Dados que suma al golpear desde el sigilo.
+    fn ambush(&self, i: usize) -> String { join(&self.mem(i).rasgos.sigilo.golpe, if self.live[self.who(i)].hid.as_ref().is_some_and(|h| h.firm) { "1d10" } else { "" }) }
+    fn bloody(&self, t: usize, s: &Skill, extra: &str) -> String { if !s.si_sangra.is_empty() && self.f(t).effects.iter().any(|e| e.nombre == "Sangrando") { join(extra, &s.si_sangra) } else { extra.into() } }
+    /// Algún rival ve todo lo que tiene cerca.
+    fn watched(&self, i: usize) -> bool { self.f(i).blocked(|e| e.sin_sigilo).is_some() || self.foes(i).iter().any(|t| { let k = self.mem(*t).rasgos.sigilo.ve_cerca; k > 0 && self.dist(i, *t) <= k }) }
+    /// Dificultad con la que puede esconderse ahora mismo, si puede.
+    fn cloak(&self, i: usize) -> Option<i64> {
+        let s = &self.mem(i).rasgos.sigilo;
+        if !s.entra || self.hidden(i) || self.f(i).cds.contains_key("sigilo") || self.live[self.who(i)].charge.is_some() || self.watched(i) { return None; }
+        if s.dif > 0 { Some(s.dif) } else if self.k.hide > 0 { Some(self.k.hide) } else if s.siempre { Some(10) } else { None }
+    }
+    /// Probabilidad de esconderse.
+    fn slinks(&self, i: usize, dc: i64) -> f64 { let s = &self.mem(i).rasgos.sigilo; odds(dc as f64 - s.mas as f64 - self.mean(i, &s.bono) - self.wit(i) as f64, s.ventaja) }
+    /// Lo que hay que sacar para encontrar a `t`: superar su tirada, con 1 menos por cada turno que lleva escondido.
+    fn cover_of(&self, t: usize) -> i64 { self.live[self.who(t)].hid.as_ref().map_or(0, |h| (if h.firm && h.loud { h.roll / 2 } else { h.roll }) + self.mem(t).rasgos.sigilo.oculto - h.turns + 1) }
+    fn eyes(&self, i: usize) -> i64 { let f = self.f(i); let x = f.stat("Inteligencia"); if self.mem(i).rasgos.sigilo.ve_destreza { x.max(f.stat("Destreza")) } else { x } }
+    fn finds(&self, i: usize, t: usize, dc: i64) -> f64 {
+        let s = &self.mem(i).rasgos.sigilo;
+        odds(dc as f64 - s.ve_mas as f64 - self.mean(i, &s.ve_bono) + self.mean(t, &self.mem(t).rasgos.sigilo.oculto_dado) - (self.eyes(i) / int(self.r, "/desafio/puntos_por_modificador", 10).max(1)) as f64, s.ve_ventaja)
+    }
+    /// Lo que vale estar escondido hasta su próximo turno: un golpe que salta la defensa y los que no recibe.
+    fn lurk(&self, i: usize, roll: i64, left: f64) -> f64 {
+        let foes = self.foes(i);
+        let gain = self.mem(i).ataques.iter().flat_map(|s| foes.iter().map(move |t| (s, *t))).map(|(s, t)| {
+            let now = self.est_as(i, t, &s.stat, &s.extra, false, false, &s.kind, true);
+            let then = if self.mem(t).rasgos.sigilo.centinela { now } else { self.est_as(i, t, &s.stat, &join(&s.extra, &self.mem(i).rasgos.sigilo.golpe), false, true, &s.kind, true) };
+            (self.worth(t, now), self.worth(t, then))
+        }).fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)));
+        let gain = (gain.1 - gain.0).max(0.0);
+        if left < 2.0 { return gain * 0.4; }
+        let found = foes.iter().map(|t| self.finds(*t, i, roll + 1 + self.mem(i).rasgos.sigilo.oculto)).fold(0.0, f64::max);
+        // Si queda alguien a la vista, los golpes van a ese: solo compensa a quien está peor.
+        let safe = if self.allies(i).iter().all(|x| *x == i || self.hidden(*x)) { self.total(&foes) * 0.9 } else { self.press(i) * if self.f(i).hp * 5 < self.f(i).hp_max * 2 { 0.6 } else { 0.15 } };
+        gain * (1.0 - 0.6 * found) + safe * self.rate(i)
+    }
+    fn hide(&mut self, i: usize, roll: i64, left: i64, firm: bool) {
+        let w = self.who(i);
+        self.live[w].hid = Some(Hid { roll, left, firm, ..Default::default() });
+        self.live[w].hides += 1;
+        let m = format!("{} entra en sigilo.", self.f(i).name); self.c.say(m);
+    }
+    /// La acción de esconderse: un desafío de Inteligencia.
+    fn sneak(&mut self, i: usize, dc: i64) {
+        let s = self.mem(i).rasgos.sigilo.clone();
+        let (w, more, st, n) = (self.who(i), s.mas + self.throw(i, &s.bono), self.f(i).stat("Inteligencia"), self.f(i).name.clone());
+        let c = challenge(st, dc - more, s.ventaja.signum(), self.r, &mut self.c.rng);
+        let roll = int(&c, "/total", 0) + more;
+        *self.out[w].used.entry("Entrar en Sigilo".into()).or_default() += 1;
+        if c["success"] == true { self.c.say(format!("{n} busca dónde esconderse: {roll} contra {dc}.")); self.hide(i, roll, 0, false); }
+        else { self.c.say(format!("{n} no logra esconderse: {roll} contra {dc}.")); self.c.fighters[i].cds.insert("sigilo".into(), 3); }
+        if s.recarga > 0 { self.c.fighters[i].cds.insert("sigilo".into(), s.recarga + 1); }
+    }
+    /// Ha atacado: sale del sigilo, salvo que lo suyo aguante.
+    fn expose(&mut self, i: usize) {
+        let w = self.who(i);
+        let quiet = self.live[w].quiet;
+        let Some(h) = &mut self.live[w].hid else { return };
+        if h.firm { h.loud = true; } else if !quiet { self.reveal(i); }
+    }
+    fn reveal(&mut self, t: usize) {
+        let w = self.who(t);
+        if self.live[w].hid.take().is_none() { return; }
+        // Tres turnos de espera desde que sale; en su propio turno, el actual no cuenta.
+        let cd = (3 + self.mem(t).rasgos.sigilo.espera).max(1) + i64::from(t == self.c.turn);
+        let x = self.c.fighters[t].cds.entry("sigilo".into()).or_insert(0); *x = (*x).max(cd);
+        let m = format!("{} sale del sigilo.", self.f(t).name); self.c.say(m);
+        if let Some(k) = (0..self.mem(t).habilidades.len()).find(|k| self.mem(t).habilidades[*k].defensa == "senuelo" && self.can(t, *k)).filter(|_| !self.f(t).used_defense) {
+            self.spend(t, k);
+            self.c.fighters[t].used_defense = true;
+            self.c.fighters[t].effects.push(Effect { nombre: "Señuelo".into(), turnos: 99, evita: true, ..Default::default() });
+        }
+    }
+    /// Buscar a un rival escondido.
+    fn seek(&mut self, i: usize, t: usize) {
+        let (w, s) = (self.who(i), self.mem(i).rasgos.sigilo.clone());
+        *self.out[w].used.entry("Detectar Sigilo".into()).or_default() += 1;
+        let n = self.f(i).name.clone();
+        if s.eco > self.live[w].cries && self.dist(i, t) <= 2 {
+            self.live[w].cries += 1;
+            self.c.say(format!("{n} descubre con su grito a quien se esconde cerca."));
+            for x in self.foes(i) { if self.hidden(x) && self.dist(i, x) <= 2 { self.reveal(x); } }
+            return;
+        }
+        let (dc, st) = (self.cover_of(t) - s.ve_mas - self.throw(i, &s.ve_bono) + self.throw(t, &self.mem(t).rasgos.sigilo.oculto_dado.clone()), self.eyes(i));
+        let c = challenge(st, dc, s.ve_ventaja.signum(), self.r, &mut self.c.rng);
+        let m = self.f(t).name.clone();
+        if c["success"] == true { self.c.say(format!("{n} busca a {m} y lo encuentra.")); self.reveal(t); } else { self.c.say(format!("{n} busca a {m} y no lo encuentra.")); }
+    }
+    /// A quién buscar y cuánto vale hacerlo.
+    fn hunt(&self, i: usize) -> Option<Plan> {
+        let (gone, seen): (Vec<usize>, Vec<usize>) = self.foes(i).into_iter().partition(|t| self.hidden(*t));
+        let s = &self.mem(i).rasgos.sigilo;
+        gone.into_iter().map(|t| {
+            let p = if s.eco > self.live[self.who(i)].cries && self.dist(i, t) <= 2 { 1.0 } else { self.finds(i, t, self.cover_of(t)) };
+            Plan { what: Do::Seek(t), to: vec![t], walk: 0, value: p * (self.threat[t] * 0.5 + if seen.is_empty() { self.total(&self.allies(i)) } else { 0.0 }) }
+        }).max_by(|a, b| a.value.total_cmp(&b.value))
+    }
+    /// Al acabar el turno se esconde quien puede hacerlo sin gastar su acción regular.
+    fn vanish(&mut self, i: usize) {
+        let w = self.who(i);
+        if let Some(h) = &mut self.live[w].hid { if h.left > 0 { h.left -= 1; if h.left == 0 { self.reveal(i); } } return; }
+        let s = self.mem(i).rasgos.sigilo.clone();
+        if self.live[w].charge.is_some() || self.foes(i).is_empty() || self.watched(i) { return; }
+        let minor = !self.f(i).used_minor && self.f(i).blocked(|e| e.sin_menor).is_none();
+        if s.entra && s.gratis > 0 && self.live[w].hides >= s.gratis { self.live[w].hides = -1; let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, 0, false); return; }
+        if !minor { return; }
+        let prey = self.live[w].mark.filter(|_| self.live[w].struck).and_then(|p| (0..self.c.fighters.len()).find(|x| self.who(*x) == p));
+        if let Some(k) = prey.and_then(|t| (0..self.mem(i).habilidades.len()).find(|k| { let s = &self.mem(i).habilidades[*k]; s.oculta == "tras_atacar" && self.can(i, *k) && self.beats(i, t, &s.mayor) })) {
+            self.spend(i, k); self.c.fighters[i].used_minor = true;
+            let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, 0, false);
+        } else if s.menor { if let Some(dc) = self.cloak(i) { self.c.fighters[i].used_minor = true; self.sneak(i, dc); } }
+    }
+
+    /// Al acabar su turno: descanso de quien no atacó, presa a la que acecha y sigilo.
     fn rest(&mut self, i: usize) {
+        self.vanish(i);
         let (w, tr) = (self.who(i), self.mem(i).rasgos.clone());
         if tr.descanso > 0 && !self.live[w].struck { self.heal(i, i, tr.descanso); }
         if tr.acecho.1 > 0 {
@@ -777,6 +935,9 @@ impl Battle<'_> {
         for v in self.live[w].ready.values_mut() { *v -= 1; }
         self.live[w].ready.retain(|_, v| *v > 0);
         if m.rasgos.cada > 0 && self.live[w].turns % m.rasgos.cada == 0 { self.heal(i, i, m.rasgos.regenera); }
+        if self.live[w].hid.is_some() {
+            if self.watched(i) { self.reveal(i); } else { if let Some(h) = &mut self.live[w].hid { h.turns += 1; } if m.rasgos.sigilo.cura > 0 { self.heal(i, i, m.rasgos.sigilo.cura); } }
+        }
         let tick: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.cura.is_empty()).map(|e| (e.cura.clone(), e.de.clone())).collect();
         for (e, de) in tick { let x = self.throw(i, &e); let by = self.c.fighters.iter().position(|f| f.id == de).unwrap_or(i); self.heal(by, i, x); }
         let sore: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.dano.is_empty()).map(|e| (e.nombre.clone(), e.dano.clone())).collect();
@@ -799,15 +960,22 @@ impl Battle<'_> {
             self.c.fighters[i].used_regular = true;
             self.weigh();
             let s = &m.habilidades[k];
-            let mut to = self.foes(i);
+            let mut to: Vec<usize> = self.foes(i).into_iter().filter(|t| s.objetivos > 1 || s.alcanza > 9 || !self.hidden(*t)).collect();
             to.sort_by(|a, b| self.threat[*b].total_cmp(&self.threat[*a]));
             to.truncate(s.objetivos.max(s.alcanza).max(1) as usize);
             return self.cast(i, k, &to, true);
         }
         let stuck = |b: &Self| b.f(i).blocked(|e| e.sin_atacar || e.sin_regular).is_some();
         self.weigh();
+        // Quien puede buscar como acción menor lo hace antes que nada.
+        if m.rasgos.sigilo.ve_menor > 0 && !self.f(i).cds.contains_key("buscar") && self.f(i).blocked(|e| e.sin_menor).is_none() {
+            if let Some(Plan { what: Do::Seek(t), .. }) = self.hunt(i) {
+                self.c.fighters[i].used_minor = true; self.c.fighters[i].cds.insert("buscar".into(), m.rasgos.sigilo.ve_menor + 1);
+                self.seek(i, t); self.weigh();
+            }
+        }
         // Primero la acción menor, que suele preparar el golpe.
-        if self.f(i).blocked(|e| e.sin_menor).is_none() {
+        if !self.f(i).used_minor && self.f(i).blocked(|e| e.sin_menor).is_none() {
             let left = self.left(i);
             let mut best: Option<Plan> = None;
             for k in 0..m.habilidades.len() {
@@ -834,6 +1002,10 @@ impl Battle<'_> {
         if self.f(i).blocked(|e| e.sin_regular).is_none() {
             let left = self.left(i);
             let mut skills: Vec<Plan> = (0..m.habilidades.len()).filter(|k| m.habilidades[*k].hueco == "regular" && self.can(i, *k) && (m.habilidades[*k].golpes == 0 || !stuck(self))).filter_map(|k| self.judge(i, k, left)).collect();
+            // Esconderse y buscar también gastan la acción regular.
+            if let Some(dc) = self.cloak(i).filter(|_| !m.rasgos.sigilo.menor) { let roll = dc.max(11 + self.wit(i)); skills.push(Plan { what: Do::Hide, to: vec![], walk: 0, value: self.slinks(i, dc) * self.lurk(i, roll, left) }); }
+            let blind = self.foes(i).iter().all(|t| self.hidden(*t));
+            if !self.f(i).cds.contains_key("detectar") && (blind || !m.auto) { skills.extend(self.hunt(i)); }
             let mut hits = if stuck(self) { vec![] } else { self.strikes(i, only.as_deref()) };
             let top = |l: &mut Vec<Plan>| { l.sort_by(|a, b| b.value.total_cmp(&a.value)); if l.is_empty() { None } else { Some(l.remove(0)) } };
             let (s, h) = (top(&mut skills), top(&mut hits));
@@ -844,10 +1016,12 @@ impl Battle<'_> {
                     self.walk(i, p.walk)?;
                     match p.what {
                         Do::Skill(k) => self.cast(i, k, &p.to, false)?,
+                        Do::Hide => { self.c.fighters[i].used_regular = true; if let Some(dc) = self.cloak(i) { self.sneak(i, dc); } }
+                        Do::Seek(t) => { self.c.fighters[i].used_regular = true; self.c.fighters[i].cds.insert("detectar".into(), 2); self.seek(i, t); }
                         _ => self.blow(i, &p)?,
                     }
                 }
-                None if stuck(self) || self.foes(i).iter().all(|t| self.f(*t).effects.iter().any(|e| e.intocable)) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.c.fighters[i].cds.insert("defensa_absoluta".into(), int(self.r, "/combate/cd/defensa_absoluta", 3) + 1); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
+                None if stuck(self) || self.foes(i).iter().all(|t| self.f(*t).effects.iter().any(|e| e.intocable) || self.hidden(*t)) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.c.fighters[i].cds.insert("defensa_absoluta".into(), int(self.r, "/combate/cd/defensa_absoluta", 3) + 1); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
                 None => {
                     // Nadie a su alcance: se acerca.
                     let mut go = 0;
@@ -884,11 +1058,13 @@ impl Battle<'_> {
         }
     }
 }
+/// Probabilidad de que 1d20 llegue a `need`, con ventaja o desventaja. El 1 siempre falla y el 20 siempre acierta.
+fn odds(need: f64, mode: i64) -> f64 { let p = ((21.0 - need) / 20.0).clamp(0.05, 0.95); match mode.signum() { 1 => 1.0 - (1.0 - p) * (1.0 - p), -1 => p * p, _ => p } }
 /// Parte de la cura que sale de media cuando se decide a suertes.
 fn luck(s: &Skill) -> f64 { if s.azar_pct.is_empty() { 1.0 } else { s.azar_pct.iter().sum::<i64>() as f64 / s.azar_pct.len() as f64 / 100.0 } }
 fn die_mv(f: &Fighter, s: &str) -> (f64, f64) { let Some(s) = crate::docs::stat(s) else { return (0.0, 0.0) }; let (n, x) = (f.dice_n(s) as f64, f.faces(s) as f64); (n * (x + 1.0) / 2.0 + f.fixed(s) as f64, n * (x * x - 1.0) / 12.0) }
 fn join(a: &str, b: &str) -> String { match (a.is_empty(), b.is_empty()) { (true, _) => b.into(), (_, true) => a.into(), _ => format!("{a}+{b}") } }
-fn harmful(e: &Effect) -> bool { e.sin_atacar || e.sin_regular || e.sin_menor || e.sin_alejar || e.sin_defensa || e.vendido || e.peor || e.ciego || e.vida_pct > 0 || e.stat_pct > 0 || e.defensa_pct > 0 || !e.menos_ataque.is_empty() || !e.menos_defensa.is_empty() || !e.dano.is_empty() || !e.obliga.is_empty() }
+fn harmful(e: &Effect) -> bool { e.sin_atacar || e.sin_regular || e.sin_menor || e.sin_alejar || e.sin_sigilo || e.sin_defensa || e.vendido || e.peor || e.ciego || e.vida_pct > 0 || e.stat_pct > 0 || e.defensa_pct > 0 || !e.menos_ataque.is_empty() || !e.menos_defensa.is_empty() || !e.dano.is_empty() || !e.obliga.is_empty() }
 /// La estadística que más conviene debilitar: con la que mejor ataca.
 fn stat_of(f: &Fighter) -> &'static str { STATS.into_iter().filter(|s| *s != "Constitución").max_by_key(|s| f.dice_n(s) * f.faces(s) + f.fixed(s)).unwrap_or("Fuerza") }
 
@@ -912,14 +1088,15 @@ fn fight<'a>(m: &'a [Member], k: &'a Known, seed: u64, r: &'a Value) -> Res<Batt
 }
 
 /// Repite el combate y resume quién gana, cuánto dura y qué hace cada uno.
-pub fn battle(m: &[Member], runs: usize, seed: u64, r: &Value) -> Res<Value> {
+/// `hide`: dificultad de esconderse en ese lugar; 0 si no hay dónde.
+pub fn battle(m: &[Member], runs: usize, seed: u64, hide: i64, r: &Value) -> Res<Value> {
     if !(1..=5000).contains(&runs) { return err("Entre 1 y 5.000 combates."); }
     if m.len() > 16 { return err("Hasta 16 combatientes a la vez."); }
     for s in ["A", "B"] { if !m.iter().any(|x| x.fighter.side == s) { return err("Hace falta al menos un combatiente en cada bando."); } }
     for x in m { if x.ataques.is_empty() { return err(format!("{} no tiene ningún ataque.", x.fighter.name)); }
         for a in &x.ataques { if !STATS.contains(&a.stat.as_str()) || (!a.kind.is_empty() && r["tipos_de_dano"].get(&a.kind).is_none()) { return err(format!("El ataque «{}» de {} no es válido.", a.name, x.fighter.name)); } } }
     let mut rng = Rng(seed);
-    let known = Known::new(m, r);
+    let known = Known::new(m, r, hide);
     let (mut wins, mut games, mut all) = ([0usize; 3], vec![], vec![(Side::default(), 0usize, 0i64); m.len()]);
     for _ in 0..runs {
         let s = rng.die(i64::MAX) as u64;

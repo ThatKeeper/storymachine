@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 #[serde(default)]
 pub struct Effect {
     pub nombre: String, pub turnos: i64, pub vida_pct: i64, pub stat_pct: i64, pub stat: Option<String>, pub defensa_pct: i64,
-    pub sin_regular: bool, pub sin_menor: bool, pub sin_atacar: bool, pub sin_alejar: bool, pub sin_consumir: bool, pub sin_escapar: bool, pub ciego: bool,
+    pub sin_regular: bool, pub sin_menor: bool, pub sin_atacar: bool, pub sin_alejar: bool, pub sin_consumir: bool, pub sin_escapar: bool, pub sin_sigilo: bool, pub ciego: bool,
     // Lo que añaden las habilidades en el laboratorio. «1dx» repite el dado de la estadística que se tira.
     /// Dados que suma o resta a los ataques (solo con `con`, solo contra `contra`) y a la defensa.
     pub ataque: String, pub menos_ataque: String, pub con: String, pub contra: String, pub defensa: String, pub menos_defensa: String,

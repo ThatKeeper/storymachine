@@ -317,6 +317,38 @@ fn laboratorio_reproducible() {
 }
 
 #[test]
+fn laboratorio_con_sigilo() {
+    let t = T::new();
+    let one = |n: &str, side: &str, extra: Value| { let mut m = json!({"fighter": fighter(n, side, 25), "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": n}); for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); } m };
+    let go = |a: Value, b: Value, dc: i64| t.ok("lab.battle", json!({"members": [one("A", "A", a), one("B", "B", b)], "runs": 200, "seed": "42", "escondite": dc}));
+    let wins = |x: &Value| x["wins"][0].as_f64().unwrap() / 200.0;
+    let used = |x: &Value, k: usize, n: &str| x["members"][k]["used"].as_array().unwrap().iter().find(|u| u[0] == n).map_or(0.0, |u| u[1].as_f64().unwrap());
+    let shade = |x: Value| { let mut s = json!({"entra": true, "menor": true, "ventaja": 1}); for (k, v) in x.as_object().unwrap() { s[k] = v.clone(); } json!({"rasgos": {"sigilo": s}}) };
+    let plain = go(json!({}), json!({}), 10);
+    // Esconderse ayuda y da golpes que saltan la defensa; sin dónde esconderse no se intenta, y cuanto más difícil, menos rinde.
+    let x = go(shade(json!({})), json!({}), 10);
+    assert!(wins(&x) > wins(&plain) + 0.1, "{} contra {}", wins(&x), wins(&plain));
+    assert!(used(&x, 0, "Ataque desde sigilo") > 0.5); assert!(used(&x, 1, "Detectar Sigilo") > 0.2);
+    assert!(x["sample"]["log"].to_string().contains("entra en sigilo") && x["sample"]["log"].to_string().contains("sale del sigilo"));
+    assert_eq!(used(&go(shade(json!({})), json!({}), 0), 0, "Entrar en Sigilo"), 0.0);
+    assert!(used(&go(shade(json!({"siempre": true})), json!({}), 0), 0, "Entrar en Sigilo") > 0.5);
+    assert!(used(&go(shade(json!({})), json!({}), 20), 0, "Ataque desde sigilo") < used(&x, 0, "Ataque desde sigilo"));
+    // Tras salir se espera: nunca más de un golpe escondido cada cuatro turnos.
+    assert!(used(&x, 0, "Ataque desde sigilo") <= x["rounds"]["p90"].as_f64().unwrap() / 4.0 + 1.0);
+    // Quien lo ve todo de cerca no deja esconderse, y el centinela se defiende también de esos golpes.
+    assert_eq!(used(&go(shade(json!({})), json!({"rasgos": {"sigilo": {"ve_cerca": 3}}}), 10), 0, "Entrar en Sigilo"), 0.0);
+    assert!(wins(&go(shade(json!({})), json!({"rasgos": {"sigilo": {"centinela": true}}}), 10)) < wins(&x));
+    // Lo que pide estar escondido no sale sin estarlo; tras atacar se vuelve a esconder y el señuelo evita un golpe.
+    let storm = json!([{"name": "Tormenta", "hueco": "regular", "cd": 12, "golpes": 5, "objetivos": 1, "pide_sigilo": true, "se_defiende": true}]);
+    assert_eq!(used(&go(json!({"habilidades": storm}), json!({}), 10), 0, "Tormenta"), 0.0);
+    let mut kit = shade(json!({})); kit["habilidades"] = storm; assert!(used(&go(kit, json!({}), 10), 0, "Tormenta") > 0.1);
+    let smoke = json!({"habilidades": [{"name": "Humo", "hueco": "menor", "cd": 5, "oculta": "tras_atacar"}, {"name": "Señuelo", "hueco": "defensiva", "cd": 8, "defensa": "senuelo"}]});
+    let y = go(smoke, json!({}), 10); assert!(used(&y, 0, "Humo") > 0.5 && used(&y, 0, "Señuelo") > 0.3 && wins(&y) > wins(&plain));
+    let total = go(json!({"habilidades": [{"name": "Paso", "hueco": "regular", "cd": 10, "oculta": "total"}]}), json!({}), 10);
+    assert!(used(&total, 0, "Paso") > 0.3);
+}
+
+#[test]
 fn discord_conserva_aprobaciones() {
     let t = T::new();
     let para = |c: char| format!("{}.", c.to_string().repeat(1500));

@@ -2,20 +2,20 @@ import { useEffect, useMemo, useState } from 'react'
 import { act, call, type Row, toast, useData } from '../api'
 import { LEVELS } from '../codice'
 import { counts, seal, stale } from '../equipo'
-import { type Body, creature, type Effect, heroMoves, type Move, type Strike } from '../laboratorio'
+import { type Body, creature, gather, heroMoves, hideMove, type Move, type Strike } from '../laboratorio'
 import { Load, Num, Page, Pick, STATS, Text, useEntities } from '../ui'
 import { useBeasts } from './Codex'
 
 type Unit = { key: number; side: 'A' | 'B'; kind: 'pj' | 'bestia' | 'mano'; ref: string; n: number; to: number; auto: boolean; hp?: number; off: string[]; attacks?: string[]; name: string; hand?: Row }
 type Ready = { unit: Unit; name: string; note: string; fighter: Row; strikes: Strike[]; chosen: string[]; moves: Move[] }
 // Lo elegido se conserva al cambiar de pantalla.
-let kept: Unit[] = [], last: { size: number; r: Row }[] = [], next = 1
+let kept: Unit[] = [], last: { size: number; r: Row }[] = [], next = 1, place = { hide: '10', night: false }
 const num = (x: number, d = 1) => x.toLocaleString('es', { maximumFractionDigits: d })
 const pct = (x: number, of: number) => `${Math.round((100 * x) / of)} %`
 const SIDES = { A: 'Aliados', B: 'Enemigos' }
 
 /** Una ficha del bando, ya lista para pelear. */
-function useReady(units: Unit[], perPoint: number, beasts: ReturnType<typeof useBeasts>['data'], sheets: Record<string, Row>): (Ready | undefined)[] {
+function useReady(units: Unit[], perPoint: number, beasts: ReturnType<typeof useBeasts>['data'], sheets: Record<string, Row>, races: Record<string, string>): (Ready | undefined)[] {
   return useMemo(() => units.map((u): Ready | undefined => {
     if (u.kind === 'bestia') {
       const [slug, k] = u.ref.split('/'), sp = beasts?.find((x) => x.slug === slug), f = sp?.forms[+k]
@@ -23,7 +23,7 @@ function useReady(units: Unit[], perPoint: number, beasts: ReturnType<typeof use
       const c = creature(f, sp.name, perPoint)
       return { unit: u, name: sp.name, note: [f.stage, `dificultad ${LEVELS[f.level].toLowerCase()}`].filter(Boolean).join(', '), fighter: { ...c.fighter, hp_max: u.hp ?? c.fighter.hp_max }, strikes: c.ataques, chosen: u.attacks ?? c.ataques.map((a) => a.stat), moves: c.moves }
     }
-    if (u.kind === 'mano') { const h = u.hand!; return { unit: u, name: h.name || 'Combatiente', note: 'escrito a mano', fighter: h, strikes: [{ name: h.stat, stat: h.stat, extra: '', kind: h.damage }], chosen: [h.stat], moves: [] } }
+    if (u.kind === 'mano') { const h = u.hand!; return { unit: u, name: h.name || 'Combatiente', note: 'escrito a mano', fighter: h, strikes: [{ name: h.stat, stat: h.stat, extra: '', kind: h.damage }], chosen: [h.stat], moves: [hideMove(true)] } }
     const v = sheets[u.ref]
     if (!v) return undefined
     const f = v.fighter as Row, val = (s: string) => (f.stats[s] ?? 1) + (f.bonus[s] ?? 0)
@@ -33,22 +33,16 @@ function useReady(units: Unit[], perPoint: number, beasts: ReturnType<typeof use
     // De entrada: sus armas y, si no lleva ninguna, su mejor estadística.
     const best = [...bare].sort((a, b) => val(b.stat) - val(a.stat))[0].name
     const body: Body = { stats: f.stats, bonus: f.bonus, count: {}, kind: weapons[0]?.kind }
-    return { unit: u, name: f.name, note: `nivel ${v.sheet.level}`, fighter: { ...f, hp_max: u.hp ?? f.hp_max }, strikes, chosen: u.attacks ?? (weapons.length ? weapons.map((w) => w.name) : [best]), moves: heroMoves(v, body, (t, k) => counts(t, k as Parameters<typeof counts>[1])) }
-  }), [units, perPoint, beasts, sheets])
+    return { unit: u, name: f.name, note: `nivel ${v.sheet.level}`, fighter: { ...f, hp_max: u.hp ?? f.hp_max }, strikes, chosen: u.attacks ?? (weapons.length ? weapons.map((w) => w.name) : [best]), moves: heroMoves(v, body, (t, k) => counts(t, k as Parameters<typeof counts>[1]), races[v.sheet.character_id]) }
+  }), [units, perPoint, beasts, sheets, races])
 }
 
 /** ¿Usa esta habilidad? `off` guarda las que se han cambiado respecto a cómo empiezan. */
 const uses = (u: Unit, m: Move) => !m.why && u.off.includes(m.id) === !!m.idle
 /** El combatiente tal como lo recibe el núcleo, repetido las veces que haga falta. */
-function members(r: Ready, n: number): Row[] {
-  const on = r.moves.filter((m) => uses(r.unit, m))
-  const rasgos: Row = {}, estados: Effect[] = []
-  for (const m of on) {
-    for (const [k, v] of Object.entries(m.traits ?? {})) rasgos[k] = k === 'furia' && rasgos.furia ? `${rasgos.furia}+${v}` : k === 'reduce' || k.startsWith('iniciativa') ? (rasgos[k] ?? 0) + (v as number) : k === 'inmune' ? [...(rasgos.inmune ?? []), ...(v as string[])] : v
-    if (m.state && Object.keys(m.state).length) estados.push(m.state as Effect)
-  }
+function members(r: Ready, n: number, night: boolean): Row[] {
   const ataques = r.strikes.filter((s) => r.chosen.includes(r.unit.kind === 'pj' ? s.name : s.stat))
-  return Array.from({ length: n }, (_, i) => ({ fighter: { ...r.fighter, id: '', side: r.unit.side, name: n > 1 ? `${r.name} ${i + 1}` : r.name }, ataques, habilidades: on.flatMap((m) => m.skill ? [m.skill] : []), rasgos, estados, auto: r.unit.kind === 'bestia' && r.unit.auto, grupo: `${r.unit.key}|${r.name}` }))
+  return Array.from({ length: n }, (_, i) => ({ fighter: { ...r.fighter, id: '', side: r.unit.side, name: n > 1 ? `${r.name} ${i + 1}` : r.name }, ataques, ...gather(r.moves.filter((m) => uses(r.unit, m)), night), auto: r.unit.kind === 'bestia' && r.unit.auto, grupo: `${r.unit.key}|${r.name}` }))
 }
 
 export function Lab() {
@@ -67,7 +61,10 @@ export function Lab() {
   // Una hoja guardada con una versión anterior suma primero lo que ahora se entiende de su equipo.
   const old = (loaded ?? []).map((v) => v.sheet as Row).find((x) => stale(x.gear_json))
   useEffect(() => { if (old) void act('save', { table: 'sheets', row: { id: old.id, gear_json: old.gear_json.map(seal) }, label: 'Recalcular equipo' }) }, [old?.id])
-  const ready = useReady(units, rules?.personaje.vida_por_constitucion ?? 5, beasts, byId)
+  const profiles = useData<Row[]>('list', { table: 'profiles' }).data
+  const races = useMemo(() => Object.fromEntries((profiles ?? []).map((p) => [p.character_id, p.race ?? ''])), [profiles])
+  const [scene, setScene] = useState(place), set = (x: Partial<typeof place>) => { place = { ...scene, ...x }; setScene(place) }
+  const ready = useReady(units, rules?.personaje.vida_por_constitucion ?? 5, beasts, byId, races)
   if (!rules || !beasts || !sheets) return <div className="page"><Load /></div>
 
   const setUnits = (l: Unit[]) => { kept = l; setAll(l) }
@@ -86,7 +83,7 @@ export function Lab() {
   const run = async () => {
     const out: typeof last = []
     try {
-      for (let k = 0; k <= span; k++) { setBusy(span ? `Simulando ${label(k)}…` : 'Simulando…'); out.push({ size: k, r: { ...(await call('lab.battle', { members: all.flatMap((r) => members(r, size(r, k))), runs: times })), label: label(k) } }) }
+      for (let k = 0; k <= span; k++) { setBusy(span ? `Simulando ${label(k)}…` : 'Simulando…'); out.push({ size: k, r: { ...(await call('lab.battle', { members: all.flatMap((r) => members(r, size(r, k), scene.night)), runs: times, escondite: +scene.hide })), label: label(k) } }) }
       last = out; setRes(out); setAt(0)
       requestAnimationFrame(() => document.querySelector('.lab')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
     } catch (e) { toast((e as Error).message, true) } finally { setBusy('') }
@@ -105,7 +102,7 @@ export function Lab() {
   const shown = res[Math.min(at, res.length - 1)]
   return <Page title="Laboratorio" intro="Enfrenta personajes y criaturas cientos de veces con las reglas actuales. No cambia nada de tu mundo.">
     <div className="lab-sides">{team('A')}{team('B')}</div>
-    <div className="row end lab-go"><Num label="Combates" min={1} max={5000} value={runs} onChange={(v) => setRuns(Math.max(1, Math.min(5000, v)))} /><button className="primary" disabled={!!busy || !!missing} onClick={() => void run()}>{busy || (span ? `Simular ${span + 1} tamaños` : 'Simular')}</button><span className="muted" role="status">{missing || `${span ? `De ${label(0)} a ${label(span)}` : label(0)}${times < runs ? `. Con tantos, ${times.toLocaleString('es')} combates como mucho` : ''}`}</span></div>
+    <div className="row end lab-go"><Num label="Combates" min={1} max={5000} value={runs} onChange={(v) => setRuns(Math.max(1, Math.min(5000, v)))} /><Pick label="Escondites" value={scene.hide} options={[['0', 'No hay'], ['5', 'Sencillos (5)'], ['10', 'Regulares (10)'], ['15', 'Difíciles (15)'], ['20', 'Legendarios (20)']]} onChange={(hide) => set({ hide: hide || '0' })} /><label className="check"><input type="checkbox" checked={scene.night} onChange={() => set({ night: !scene.night })} /><span>Es de noche</span></label><button className="primary" disabled={!!busy || !!missing} onClick={() => void run()}>{busy || (span ? `Simular ${span + 1} tamaños` : 'Simular')}</button><span className="muted" role="status">{missing || `${span ? `De ${label(0)} a ${label(span)}` : label(0)}${times < runs ? `. Con tantos, ${times.toLocaleString('es')} combates como mucho` : ''}`}</span></div>
     {shown && <section className="lab">
       {res.length > 1 && <table className="plain lab-sizes"><thead><tr><th>Combate</th><th>Ganan los aliados</th><th>Rondas</th></tr></thead><tbody>{res.map(({ r }, k) => <tr key={k} className={k === at ? 'now' : ''}><td><button className="link" aria-pressed={k === at} onClick={() => setAt(k)}>{r.label}</button></td><td><span className="meter-line"><i style={{ width: pct(r.wins[0], r.runs).replace(' ', '') }} /></span> {pct(r.wins[0], r.runs)}</td><td>{r.rounds.median}</td></tr>)}</tbody></table>}
       <Outcome key={shown.r.seed} r={shown.r} />
@@ -151,6 +148,6 @@ function Outcome({ r }: { r: Row }) {
     <div className="lab-used">{groups.map((g) => { const used = new Map<string, number>(); for (const m of g) { for (const [k, v] of m.with) used.set(`Golpes de ${k}`, (used.get(`Golpes de ${k}`) ?? 0) + v); for (const [k, v] of m.used) used.set(k, (used.get(k) ?? 0) + v) } const d = g.reduce((x, m) => [x[0] + m.rolls[0], x[1] + m.rolls[1]], [0, 0]); return (used.size > 0 || d[0] + d[1] > 0) && <div key={g[0].side + g[0].grupo}><h4>{g[0].grupo.split('|')[1]}</h4><ul>{[...used].sort((x, y) => y[1] - x[1]).map(([k, v]) => <li key={k}><span>{k}</span> <b>{num(v)}</b></li>)}{d[0] + d[1] > 0 && <li><span>1d2 de autocacería</span> <b>{pct(d[0], d[0] + d[1])} / {pct(d[1], d[0] + d[1])}</b></li>}</ul></div> })}</div>
     <h3>Rondas que dura el combate</h3><div className="hist">{r.histogram.map(([k, v]: number[]) => <button key={k} type="button" className="bar" aria-label={`Desde la ronda ${k}: ${v} combates`}><em>{v} combates</em><div><i style={{ height: `${(100 * v) / max}%` }} /></div><span>{k}</span></button>)}</div>
     <details className="log lab-log"><summary>Ver un combate corriente paso a paso</summary><ol>{r.sample.log.map((l: string, i: number) => <li key={i} className={/^Ronda \d/.test(l) ? 'round' : ''}>{l}</li>)}</ol></details>
-    <small className="muted">Semilla {r.seed}. Todos empiezan a 0 metros, como marcan las reglas. No se simulan el sigilo, las invocaciones, los objetos de un uso ni los hechizos, que aún no están en el códice.</small>
+    <small className="muted">Semilla {r.seed}. Todos empiezan a 0 metros, como marcan las reglas. No se simulan las invocaciones, los objetos de un uso ni los hechizos, que aún no están en el códice.</small>
   </>
 }

@@ -44,3 +44,16 @@ test('los réquiems que lleva y su mejor estadística cuentan en el laboratorio'
   await page.getByLabel('Combates').fill('100'); await page.getByRole('button', { name: /^Simular/ }).click()
   await expect(page.locator('.lab-used')).toContainText('Auryl'); await expect(page.locator('.lab-used')).toContainText('Golpes de')
 })
+
+test('el sigilo se puede usar, y depende del lugar', async ({ page }) => {
+  await page.goto('/#/laboratorio')
+  const a = page.getByRole('region', { name: 'Aliados' }), b = page.getByRole('region', { name: 'Enemigos' }), used = page.locator('.lab-used')
+  await a.getByRole('button', { name: 'Escribir a mano' }).click()
+  await b.getByLabel('Añadir criatura').selectOption({ label: 'Golgoth (Adulto), alta' })
+  await a.getByText(/habilidades en juego/).click(); await expect(a.getByRole('checkbox', { name: /Entrar en Sigilo/ })).not.toBeChecked()
+  await page.getByLabel('Combates').fill('100'); await page.getByRole('button', { name: /^Simular/ }).click()
+  await expect(used).toContainText('Entrar en Sigilo'); await expect(used).toContainText('Detectar Sigilo')
+  await page.getByLabel('Escondites').selectOption('0'); await page.getByRole('button', { name: /^Simular/ }).click()
+  await expect(used).not.toContainText('Entrar en Sigilo')
+  await page.setViewportSize({ width: 390, height: 844 }); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})

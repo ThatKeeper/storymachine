@@ -2,11 +2,12 @@
 // Lo que no se entiende se dice: nunca se inventa un efecto.
 import type { Row } from './api'
 import { type Beast, fold, type Skill as Written } from './codice'
+import { type Gear, handsOf } from './equipo'
 import { STATS } from './ui'
 
 export type Body = { stats: Record<string, number>; bonus: Record<string, number>; count: Record<string, number>; kind?: string }
 export type Effect = { nombre: string; turnos: number } & Record<string, unknown>
-export type Move = { id: string; name: string; from: string; text: string; slot: string; says: string; skill?: Row; traits?: Row; state?: Row; why?: string; /** La lleva, pero no preparada: empieza sin marcar. */ idle?: boolean }
+export type Move = { id: string; name: string; from: string; text: string; slot: string; says: string; skill?: Row; traits?: Row; state?: Row; why?: string; /** Lo que añade a su sigilo cuando es de noche. */ night?: Row; /** La lleva, pero no preparada: empieza sin marcar. */ idle?: boolean }
 export type Strike = { name: string; stat: string; extra: string; kind: string }
 
 const WORDS: Record<string, number> = { un: 1, una: 1, 'un(1)': 1, dos: 2, doble: 2, tres: 3, cuatro: 4, cinco: 5 }
@@ -36,11 +37,12 @@ export function read(i: Input, b: Body): Move {
   const no = (why: string): Move => ({ ...out, why, says: why })
   const has = (r: string | RegExp) => (typeof r === 'string' ? rx(r) : r).test(t)
   const get = (r: string) => rx(r).exec(t)
+  const shade = SHADE[fold(`${i.from}|${i.name}`)] ?? SHADE[fold(i.name)]
+  if (shade) { const { sigilo, night, says, keep, menor } = shade(t, b), was = keep ? passive(i, t, b, out, no) : out; return { ...out, slot: menor ? 'menor' : 'pasiva', state: was.state, traits: { ...was.traits, ...(sigilo && { sigilo }) }, night, says: keep && was.says ? `${was.says}. ${says}` : says } }
   if (i.passive) return passive(i, t, b, out, no)
 
   // Lo que depende de cosas que aquí no existen.
   if (has(/tus criaturas|criaturas no-muertas|tus invocaciones|sempitern|invocaciones en un mismo|compañero animal|guardian\b|autómata|transformarte|cebo/i)) return no('Necesita invocaciones o criaturas propias')
-  if (has(/requiere estar en sigilo|al salir del sigilo|sigilo total|entras en sigilo|no rompe sigilo|entrar en sigilo, con ventaja|detectar sigilo, con/i)) return no('Depende del sigilo, que no se simula')
   if (!/^r[eé]quiem$/i.test(i.from) && has(/no consume carga|no consumen carga|recarga(?:r)? una carga|único hechizo|dos chispas|anulando su hechizo|dado y los efectos de la magia/i)) return no('Depende de los hechizos, que todavía no están en el códice')
   if (has(/soltar un objeto|duplica los bonos otorgados por un item|robas cualquier objeto|moverse de inmediato a la posición|bono que otorga tu equipo/i)) return no('Depende del equipo o de la escena')
 
@@ -104,7 +106,7 @@ export function read(i: Input, b: Body): Move {
     const n = near ? num(near[1]) : rx('«N» turnos?').test(x) && !/siguiente turno|próximo turno/i.test(x) ? turns(x) : 1
     bad.push(STUN(n, { ...(/regulares ni menores/i.test(x) ? { sin_regular: true, sin_menor: true } : {}), ...(/moverse|acciones de movimiento|movilidad/i.test(x) ? { sin_alejar: true } : {}), ...(/ni defenderse/i.test(x) ? { sin_defensa: true } : {}) }))
   }
-  if (has(/no (?:podrá|pueden|puede) (?:moverse|huir|utilizar alejarse)|impedirá moverse|incapacitados de utilizar alejar/i) && !bad.length) bad.push({ nombre: 'Retenido', turnos: turns(t), sin_alejar: true, sin_escapar: true })
+  if (has(/no (?:podrá|pueden|puede) (?:moverse|huir|utilizar alejarse)|impedirá moverse|incapacitados de utilizar alejar/i) && !bad.length) bad.push({ nombre: 'Retenido', turnos: turns(t), sin_alejar: true, sin_escapar: true, ...(has(/sigilo/i) && { sin_sigilo: true }) })
   if (has(/no podrá atacar a otro individuo|deberán atacarte a ti|centro de atención|no pueden concentrarse en tus/i)) bad.push({ nombre: 'Provocado', turnos: turns(t), obliga: 'yo' })
   if (has(/sangrado/i) && (kinds[0] !== 'Sangrado' || rx('sangrado (?:durante|dura) ').test(t))) { const x = rx('sangrado[^.]*?(?:durante|por|dura) «N» turnos').exec(t); if (!has(/si el objetivo está(?:ba)? (?:afectado por )?sangra/i)) bad.push(BLEED(num(x?.[1], 2))) }
   if (has(/pierde el 5% de la vida máxima, que es absorbido/i)) bad.push({ nombre: 'Empalado', turnos: turns(t), vida_pct: 5 })
@@ -207,7 +209,7 @@ export function read(i: Input, b: Body): Move {
   const act = s.defensa ? 'defensiva' : fold(i.action ?? get('acci[oó]n (regular|menor|mayor|defensiva)')?.[1] ?? '')
   // Sin acción escrita se aplica la regla del documento de combate: el daño es Regular; mejoras y curas, Menor.
   s.hueco = act === 'mayor' ? 'regular' : act || (s.golpes || s.enemigos.length ? 'regular' : 'menor')
-  if (!s.golpes && !s.enemigos.length && !s.propio.length && !s.grupo.length && !s.cura && !s.escudo && !s.defensa && !s.limpia && !s.otra && !s.vida_pct) return no('No encuentro un efecto que se pueda simular')
+  if (!s.golpes && !s.enemigos.length && !s.propio.length && !s.grupo.length && !s.cura && !s.escudo && !s.defensa && !s.limpia && !s.otra && !s.vida_pct && !s.oculta) return no('No encuentro un efecto que se pueda simular')
   return { ...out, slot: s.hueco, skill: s, says: explain(s) }
 }
 
@@ -215,6 +217,22 @@ const fix = (d: string) => /^\+?\d*d$/.test(d) ? `${parseInt(d) || 1}dx` : d.rep
 /** «aumenta en +1d3 por cada 10 puntos de Destreza». */
 function scaled(t: string, b: Body) { const m = rx('aumenta en \\+(\\d*)d(\\d+) adicional por cada (\\d+) puntos de «S»').exec(t); const k = m ? Math.floor((b.stats[stat(m[4])] ?? 0) / +m[3]) : 0; return m && k ? `${k * (+m[1] || 1)}d${m[2]}` : '' }
 
+/** Pasivas y rasgos que solo cambian cómo se esconde o cómo busca. `night` se suma de noche; `keep`: además hace lo que ya se leía. */
+const SHADE: Record<string, (t: string, b: Body) => { sigilo?: Row; night?: Row; says: string; keep?: boolean; menor?: boolean }> = {
+  'errante|pasiva de clase': () => ({ sigilo: { ventaja: 1 }, says: 'Tiene ventaja al esconderse' }),
+  'errante|observador de rutas': () => ({ sigilo: { menor: true }, says: 'Se esconde con la acción menor, al acabar su turno' }),
+  'errante|superviviente tactico': () => ({ sigilo: { sin_peso: true }, says: 'Su armadura pesada no le da desventaja al esconderse' }),
+  'saboteador|pasiva de clase': () => ({ sigilo: { ve_destreza: true }, says: 'Busca a quien se esconde con Destreza si es mejor que su Inteligencia' }),
+  'ladron|sigilo recurrente': () => ({ sigilo: { gratis: 5 }, says: 'Cada 5 veces que se esconde, la siguiente sale sola' }),
+  'ilusionista|distorsion visual': () => ({ keep: true, sigilo: { oculto_dado: '1d10' }, says: 'Quien lo busca resta 1d10' }),
+  'acechante': (t) => ({ sigilo: { entra: true, siempre: /sin importar el ambiente/i.test(t) }, says: `Puede esconderse${/sin importar el ambiente/i.test(t) ? ' en cualquier sitio' : ''}` }),
+  'entre sombras': () => ({ sigilo: { entra: true }, night: { dif: 5, ventaja: 1 }, says: 'Puede esconderse. De noche, siempre con dificultad 5 y ventaja' }),
+  'arma biologica': () => ({ sigilo: { tipo: 'Cortante' }, says: 'Sus golpes desde el sigilo hacen daño Cortante' }),
+  'vision aerea': () => ({ sigilo: { ve_cerca: 3 }, says: 'Nadie puede esconderse a 3 metros o menos' }),
+  'salto del nenufar': () => ({ keep: true, sigilo: { entra: true }, says: 'Puede esconderse' }),
+  'ecolocalizacion depredadora': (_t, b) => ({ menor: true, sigilo: { ve_menor: 5, ve_bono: die(b, 'Inteligencia', 1, true) }, says: 'Busca a quien se esconde como acción menor y suma su dado de Inteligencia. Recarga de 5 turnos' }),
+  'vuelo de sombras': () => ({ menor: true, sigilo: { entra: true, menor: true, recarga: 6, ventaja: 1, ve_menor: 6, ve_ventaja: 1 }, says: 'Se esconde y busca como acción menor, con ventaja. Recarga de 6 turnos cada cosa' }),
+}
 /** Habilidades cuya redacción pide una lectura propia. Devuelve texto si no se puede simular. */
 const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
   'presencia del adalid': (s) => { s.propio = []; s.grupo = [{ nombre: 'Presencia del Adalid', turnos: 99, defensa: '1d15' }]; s.marca = true; s.una = false; s.cd = 0 },
@@ -229,7 +247,7 @@ const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
   'golpe de tharros': (s) => { s.enemigos = [STUN(1, { nombre: 'Apartado' })]; s.alcanza = 99; s.mayor = 'Constitución' },
   'guardia del guerrero': () => 'Deja de atacar para cubrir a todos: aún no se simula',
   'marejada': (s) => { s.alcanza = 99 }, 'agitacion': (s) => { s.mayor = 'Inteligencia' }, 'aura embriagante': (s) => { s.mayor = 'Fuerza' }, 'guerrero imponente': () => 'Pasiva que aún no se simula',
-  'dominio del terreno': (s, _t, b) => { const d = `1d${Math.min(10, 5 + Math.floor((b.stats['Constitución'] ?? 0) / 10))}`; s.prepara = 2; s.alcanza = 99; s.enemigos = [{ nombre: 'Terreno hostil', turnos: 4, menos_ataque: '1d5', menos_defensa: '1d5' }]; s.grupo = [{ nombre: 'Terreno propio', turnos: 4, ataque: d, defensa: d }]; s.propio = [] },
+  'dominio del terreno': (s, _t, b) => { const d = `1d${Math.min(10, 5 + Math.floor((b.stats['Constitución'] ?? 0) / 10))}`; s.prepara = 2; s.alcanza = 99; s.enemigos = [{ nombre: 'Terreno hostil', turnos: 4, menos_ataque: '1d5', menos_defensa: '1d5' }]; s.grupo = [{ nombre: 'Terreno propio', turnos: 4, ataque: d, defensa: d }]; s.propio = [{ nombre: 'Quieto', turnos: 4, sin_alejar: true, sin_sigilo: true }] },
   'iniciado del acero': (s, _t, b) => { const k = b.kind; s.enemigos = []; s.propio = [{ nombre: 'Iniciado del Acero', turnos: 2, usos: 1, aplica: [k === 'Cortante' ? BLEED(2) : k === 'Contundente' ? STUN(2) : { nombre: 'Ruptura', turnos: 1, defensa_pct: 50 }] }] },
   'veterano del acero': (s) => { s.objetivos = 2; s.segundo_pct = 50; s.pct = 0 },
   'cataclismo mental': (s) => { s.enemigos = [STUN(1, { dano: '1d20' })]; s.alcanza = 1 },
@@ -237,6 +255,12 @@ const TUNE: Record<string, (s: Row, t: string, b: Body) => string | void> = {
   'verso claro': (s, _t, b) => { s.tira = 'Carisma'; s.extra = die(b, 'Destreza', 1, true); s.golpes = 0 },
   'corte de marca': (s) => { s.hueco = 'defensiva'; s.defensa = 'castiga'; s.golpes = 1; s.objetivos = 1; s.inesquivable = true; s.tipos = ['Sangrado'] },
   'mano propia': (s) => { s.defensa = 'contraataca'; s.golpes = 1; s.stat = 'Destreza'; s.sin_defensa = true; s.tipos = ['Sangrado']; s.al_impactar = []; s.enemigos = [] },
+  'errante|errante veterano': (s, _t, b) => { s.golpes = 1; s.stat = ''; s.extra = die(b, 'Inteligencia', 0.5, true); s.tipos = []; s.propio = []; s.grupo = []; s.no_rompe = true },
+  'ladron|paso sombrio': (s) => { s.golpes = 0; s.propio = []; s.grupo = []; s.enemigos = []; s.oculta = 'total'; s.mayor = 'Destreza' },
+  'asesino|paso de humo': (s) => { s.golpes = 0; s.propio = []; s.enemigos = []; s.al_impactar = []; s.oculta = 'tras_atacar'; s.mayor = 'Inteligencia' },
+  'senuelo': (s) => { s.defensa = 'senuelo'; s.golpes = 0; s.propio = []; s.enemigos = [] },
+  'asesino|tormenta de ejecucion': (s) => { s.golpes = 3; s.stat = ''; s.extra = ''; s.tipos = []; s.objetivos = 1; s.propio = []; s.al_impactar = []; s.pide_sigilo = true; s.se_defiende = true; s.si_sangra = '1d20' },
+  'saboteador|contraesquema': () => 'Cancela un movimiento del rival: aún no se simula',
   'cortes multiples': () => 'Solo amplía un sangrado previo: aún no se simula',
   'paso en falso': () => 'Reacciona a los movimientos, que aquí casi no se dan', 'saqueo': (s) => { s.al_impactar = [] },
   'altar de sangre': (s) => { s.golpes = 1; s.tipos = []; s.propio = []; s.enemigos = []; s.al_impactar = [STUN(3, { nombre: 'Empalado', vida_pct: 5 })] },
@@ -291,7 +315,7 @@ function passive(i: Input, t: string, b: Body, out: Move, no: (w: string) => Mov
   if ((m = get('herido con sangrado[^.]*recibe \\+(\\d+) de daño'))) return trait({ remate: +m[1] }, `+${m[1]} de daño contra quien sangra`)
   if (has(/inmunidad a efectos de estado físicos/i)) return trait({ inmune: ['todo'] }, 'No le afectan los estados')
   if (has(/inmunidad a envenenamiento/i)) return trait({ inmune: ['Tóxico'] }, 'No se envenena')
-  if (!i.creature) return no(has(/invocaci|criatura invocada|guardian|no-muert|del bestiario|una bestia/i) ? 'Necesita invocaciones o criaturas propias' : has(/sigilo/i) ? 'Depende del sigilo, que no se simula' : has(/hechizo|magia|chispa|catalizador/i) ? 'Depende de los hechizos, que todavía no están en el códice' : 'Pasiva que aún no se simula')
+  if (!i.creature) return no(has(/invocaci|criatura invocada|guardian|no-muert|del bestiario|una bestia/i) ? 'Necesita invocaciones o criaturas propias' : has(/hechizo|magia|chispa|catalizador/i) ? 'Depende de los hechizos, que todavía no están en el códice' : 'Pasiva que aún no se simula')
   // --- Solo criaturas ---
   if ((m = get('otorga \\+(\\d*d\\d+) a sus ataques de «S»'))) return state({ ataque: m[1], con: stat(m[2]) }, `${m[1]} más en ${stat(m[2])}`)
   if (has(/sangrado/i) && has(/ataques CaC son de tipo/i)) return state({ tipo: 'Sangrado' }, 'Sus ataques cercanos hacen daño de Sangrado')
@@ -306,10 +330,10 @@ function passive(i: Input, t: string, b: Body, out: Move, no: (w: string) => Mov
   if (has(/acciones de movimiento son el doble/i)) return trait({ mueve: 2 }, 'Sus movimientos valen el doble')
   if (has(/ataques de tastahlik poseen un \+10/i)) return state({ ataque: '10', con: 'Arcano', tipo: 'Tóxico' }, 'Su Arcano suma 10 y hace daño Tóxico')
   if (has(/lance el hechizo fasad/i)) return state({ tipo: 'Tóxico', con: 'Arcano' }, 'Su Arcano hace daño Tóxico')
-  return no(has(/sigilo/i) ? 'Depende del sigilo, que no se simula' : has(/territorio|DM puede/i) ? 'Lo decide el narrador (territorio o marca)' : 'Pasiva que no cambia el combate')
+  return no(has(/territorio|DM puede/i) ? 'Lo decide el narrador (territorio o marca)' : 'Pasiva que no cambia el combate')
 }
 
-const FX = (e: Row): string => (e.usos ? 'en su próximo ataque, ' : '') + [e.sin_atacar && 'sin atacar', e.sin_regular && 'sin acción regular', e.sin_menor && 'sin acción menor', e.sin_alejar && 'sin alejarse', e.sin_defensa && 'sin defenderse', e.vendido && 'el próximo golpe salta su defensa', e.peor && 'tira dos dados y se queda el peor',
+const FX = (e: Row): string => (e.usos ? 'en su próximo ataque, ' : '') + [e.sin_atacar && 'sin atacar', e.sin_regular && 'sin acción regular', e.sin_menor && 'sin acción menor', e.sin_alejar && 'sin alejarse', e.sin_sigilo && 'sin poder esconderse', e.sin_defensa && 'sin defenderse', e.vendido && 'el próximo golpe salta su defensa', e.peor && 'tira dos dados y se queda el peor',
   e.ataque && `+${e.ataque} de ataque${e.con ? ` con ${e.con}` : ''}`, e.defensa && `+${e.defensa} de defensa`, e.menos_ataque && `−${e.menos_ataque} de ataque`, e.menos_defensa && `−${e.menos_defensa} de defensa`, e.defensa_pct && `−${e.defensa_pct} % de defensa`, e.vida_pct && `pierde ${e.vida_pct} % de vida por turno`, e.stat_pct && `−${e.stat_pct} % de ${e.stat ?? 'todo'}`, e.reduce_pct && `recibe ${e.reduce_pct} % menos`, e.dano_pct && `hace ${-e.dano_pct} % menos de daño${e.con ? ` con ${e.con}` : ''}`, e.critico_pct && `crítico desde el ${e.critico_pct} %`, e.tipo && `daño ${e.tipo}`, e.cura && `cura ${e.cura} por turno`, e.cura_mas && `cada curación que recibe sube ${e.cura_mas}`, e.fuente && 'el daño que recibe cura a los aliados a 2 metros', e.ignora_reduccion && 'salta las reducciones de daño', e.area && 'alcanza a todos los que tenga a tiro', e.repite && 'repite el ataque si falla', e.evita && 'evita el próximo ataque', e.ignora_fijos && 'ignora bonos fijos de defensa', e.obliga && 'obligado a atacarle', e.dano && `pierde ${e.dano} de vida por turno`, e.aplica?.length && `si impacta: ${e.aplica.map(FX).join('; ')}`].filter(Boolean).join(', ') + (e.usos ? '' : e.turnos < 99 ? ` durante ${e.turnos} turno${e.turnos === 1 ? '' : 's'}` : '')
 export function explain(s: Row): string {
   const dice = (x: string) => x.replace(/\b1dx/g, 'otro dado igual').replace(/1dConstitución\/3/g, 'un tercio del dado de Constitución de cada uno')
@@ -317,8 +341,10 @@ export function explain(s: Row): string {
   const who = (k: number) => k > 9 ? ' a todos los enemigos' : k > 1 ? ` hasta a ${k} enemigos` : ''
   const p = [
     s.prepara && `Prepara ${s.prepara} turno${s.prepara > 1 ? 's' : ''}${s.en_el_aire ? ' sin que puedan alcanzarlo' : ''}`,
-    s.defensa && ({ evita: 'Evita un ataque', refleja: 'Si se defiende del todo, devuelve el ataque', aguanta: 'Resiste un golpe mortal con 1 de vida', desvia: 'Desvía un golpe del bando a otro aliado o a sí mismo, a la mitad', anula: 'Un ataque a distancia contra el bando no hace daño', cubre: 'Recibe el golpe de un aliado', contraataca: 'Tras defender', castiga: 'Cuando un ataque no le hace daño' } as Row)[s.defensa],
+    s.defensa && ({ evita: 'Evita un ataque', refleja: 'Si se defiende del todo, devuelve el ataque', aguanta: 'Resiste un golpe mortal con 1 de vida', desvia: 'Desvía un golpe del bando a otro aliado o a sí mismo, a la mitad', anula: 'Un ataque a distancia contra el bando no hace daño', cubre: 'Recibe el golpe de un aliado', senuelo: 'Al salir del sigilo, evita el siguiente ataque que no sea en área', contraataca: 'Tras defender', castiga: 'Cuando un ataque no le hace daño' } as Row)[s.defensa],
+    s.pide_sigilo && 'Solo desde el sigilo', s.oculta === 'total' && 'Se esconde 3 turnos sin tirada. Atacar no lo descubre y suma 1d10, pero después cuesta la mitad encontrarlo', s.oculta === 'tras_atacar' && 'Tras atacar se esconde sin tirada',
     s.golpes > 0 && `${s.golpes > 1 ? `${s.golpes} golpes` : s.defensa ? 'responde con un golpe' : 'Ataque'} ${s.stat ? `de ${s.stat}` : 'normal'}${s.extra ? ` + ${s.extra}` : ''}${s.sin_bonos ? ' sin bonos' : ''}${s.tipos.length > 1 ? `, tipo al azar (${s.tipos.join(', ')})` : s.tipos[0] ? `, daño ${s.tipos[0]}` : ''}${who(s.objetivos)}`,
+    s.no_rompe && 'no lo saca del sigilo', s.se_defiende && 'el rival se defiende de cada golpe', s.si_sangra && `+${s.si_sangra} contra quien sangra`,
     s.roba_pct && `cura el daño hecho${s.roba_grupo ? ' a un aliado' : ''}`,
     s.al_impactar.length && `${s.todos ? 'si aciertan todos' : 'si impacta'}: ${all(s.al_impactar)}`,
     s.tira && `Tira ${s.tira} contra ${s.contra}`,
@@ -388,7 +414,7 @@ export function powerMoves(powers: Row[], b: Body): Move[] {
     const text = fact('efecto') || String(p.text ?? ''), cd = fact('recarga'), act = fold(fact('accion')), out: Move = { id: p.id, name: p.name, from, text, slot: '', says: '', idle: !p.on }
     const no = (why: string): Move => ({ ...out, why, says: why })
     if (p.kind === 'magia') return no('Los hechizos todavía no están en el códice')
-    if (p.kind === 'escaramuza') return no('Las escaramuzas reaccionan a movimientos, consumibles o sigilo, que aquí no se simulan')
+    if (p.kind === 'escaramuza') return no('Las escaramuzas reaccionan a lo que hacen los demás y aún no se simulan')
     const note = requiem ? NOTES[fold(p.name)] : undefined
     if (requiem && fold(p.name) === 'aeris') return { ...out, slot: 'pasiva', traits: { iniciativa_grupo: 3 }, says: 'Todo el grupo suma 3 a la iniciativa' }
     if (requiem && /desaf[ií]o/i.test(text) && !note) return no('Solo ayuda en tiradas de desafío')
@@ -404,20 +430,67 @@ export function powerMoves(powers: Row[], b: Body): Move[] {
 export const geneMoves = (genes: Row[]): Move[] => genes.filter((g) => !Object.keys(g.bonuses ?? {}).length).map((g, i): Move => {
   const text = String(g.effect ?? ''), out = { id: `gen-${i}`, name: g.name, from: 'Genética', text, slot: 'pasiva' }
   if (/recuperar instant[aá]neamente la mitad de su vida/i.test(text)) return { ...out, traits: { corazon_pct: 50 }, says: 'La primera vez que cae vuelve con la mitad de su vida' }
+  if (/detectar[^]*sigilo/i.test(text) && /\+2/.test(text)) return { ...out, traits: { sigilo: { ve_gen: 2 } }, says: '+2 al buscar a quien se esconde' }
+  if (/detectará cualquier[^]*sigilo/i.test(text)) return { ...out, slot: 'regular', traits: { sigilo: { eco: 3 } }, says: 'Descubre a todos los escondidos a 2 metros o menos, hasta 3 veces' }
   const why = /desaf[ií]o/i.test(text) ? 'Solo cambia las tiradas de desafío' : 'Gen que aún no se simula'
   return { ...out, why, says: why }
 })
 /** Minerales puestos con un efecto propio del combate. `counted` dice cuáles ya suma la hoja. */
-export const gearMoves = (gear: Row[], counted: (text: string, kind: string) => boolean): Move[] => gear.filter((g) => g.on).flatMap((g) => ((g.minerals ?? []) as Row[]).filter((x) => x.text && !counted(x.text, g.kind)).map((x, i): Move => {
+export const gearMoves = (gear: Row[], counted: (text: string, kind: string) => boolean): Move[] => gear.filter((g) => g.on).flatMap((g) => ((g.minerals ?? []) as Row[]).filter((x) => x.text && (!counted(x.text, g.kind) || /sigilo/i.test(x.text))).map((x, i): Move => {
   const text = String(x.text), out = { id: `${g.id}-${i}`, name: x.name, from: g.name, text, slot: 'pasiva' }
   let m: RegExpExecArray | null
   if ((m = /al sanar a alguien, el usuario recibe \+(\d*d\d+)/i.exec(text))) return { ...out, traits: { cura_propia: m[1] }, says: `Al curar a otro recupera ${m[1]}, una vez por turno` }
   if ((m = /\+?1d(\d+) a las tiradas del usuario por cada enemigo derrotado[^]*?1d(\d+)/i.exec(text))) return { ...out, traits: { botin: [`d${m[1]}`, Math.floor(+m[2] / +m[1])] }, says: `1d${m[1]} más por cada enemigo derrotado, hasta 1d${m[2]}` }
-  const why = /sigilo/i.test(text) ? 'Depende del sigilo, que no se simula' : 'Mineral que aún no se simula'
+  const dark = (says: string, sigilo?: Row, night?: Row): Move => ({ ...out, ...(sigilo && { traits: { sigilo } }), night, says })
+  const plus = (d: string): Row => /d/.test(d) ? { bono: d } : { mas: +d }
+  if ((m = /\+(\d*d?\d+) (?:a los ataques de|al salir de(?:l)?) sigilo/i.exec(text))) return dark(`+${m[1]} al golpear desde el sigilo`, { golpe: m[1] })
+  if ((m = /en sigilo, recuperas (\d+)/i.exec(text))) return dark(`Escondido recupera ${m[1]} de vida por turno`, { cura: +m[1] })
+  if ((m = /CD necesaria para detectarte/i.exec(text))) return dark('Cuesta 1 más encontrarlo', { oculto: 1 })
+  if ((m = /restas -?(\d+) a las tiradas de sigilo/i.exec(text))) return dark(`−${m[1]} al esconderse`, { mas: -m[1] })
+  if ((m = /\+(\d*d?\d+) a las tiradas (?:de|para entrar en) sigilo/i.exec(text))) return /noche/i.test(text) ? dark(`De noche, +${m[1]} al esconderse`, undefined, plus(m[1])) : dark(`+${m[1]} al esconderse`, plus(m[1]))
+  if (/en sigilo a 3 metros o menos[^]*detectados autom/i.test(text)) return dark('Nadie puede esconderse a 3 metros o menos', { ve_cerca: 3 })
+  if (/desde sigilo contra ti pierden/i.test(text)) return dark('Los golpes desde el sigilo contra él se defienden como cualquiera', { centinela: true })
+  if (/destreza a las acciones de detectar sigilo/i.test(text)) return dark('Suma su dado de Destreza al buscar a quien se esconde', { ve_bono: '1dDestreza' })
+  const why = 'Mineral que aún no se simula'
   return { ...out, why, says: why }
 }))
+/** Lo que da la raza al esconderse o al buscar. */
+export function raceMoves(race: string): Move[] {
+  const f = fold(race), one = (name: string, text: string, says: string, more: Partial<Move>): Move[] => [{ id: 'raza', name, from: 'Raza', text, slot: 'pasiva', says, ...more }]
+  if (/elfos? lunar/.test(f)) return one('Hijos de la Luna', 'Ventaja en Detectar Sigilo a oscuras o de noche.', 'De noche tiene ventaja al buscar a quien se esconde', { night: { ve_ventaja: 1 } })
+  if (/^elfos?$/.test(f)) return one('Cuerpo Ágil', 'Esquivar, Detectar Sigilo y Entrar en Sigilo obtienen +1d2.', '+1d2 al esconderse y al buscar. Al esquivar aún no se cuenta', { traits: { sigilo: { bono: '1d2', ve_bono: '1d2' } } })
+  if (/asmana/.test(f)) return one('Diseño Celeste', '+2 al usar Detectar Sigilo.', '+2 al buscar a quien se esconde', { traits: { sigilo: { ve_raza: 2 } } })
+  if (/kionomo/.test(f)) return one('Utileros y furtivos', 'Reduce en -1 el CD para entrar en sigilo.', 'Espera un turno menos para volver a esconderse', { traits: { sigilo: { espera: -1 } } })
+  if (/arachna/.test(f)) return one('Visión nocturna', 'Una de las tres opciones al inicio del combate: sumar su dado de Arcano a Detectar Sigilo.', 'Si la elige al empezar, suma su dado de Arcano al buscar a quien se esconde', { idle: true, traits: { sigilo: { ve_bono: '1dArcano' } } })
+  return []
+}
+/** Lo que su armadura y sus escudos dicen del sigilo. */
+export function burden(gear: Row[]): { why?: string; heavy: boolean } {
+  const on = gear.filter((g) => g.on), is = (t: string) => on.some((g) => g.type === t)
+  const two = on.some((g) => g.kind === 'arma' && handsOf(g as Gear) === 2)
+  return { why: is('pesada-fue') ? 'Su armadura pesada no permite el sigilo' : is('escudo-grande') ? 'Su escudo grande no permite el sigilo' : is('escudo') && two ? 'Con un escudo y un arma a dos manos no puede usar el sigilo' : undefined, heavy: is('pesada-car') }
+}
+/** La acción común de esconderse. */
+export const hideMove = (idle = false, heavy = false): Move => ({ id: 'sigilo', name: 'Entrar en Sigilo', from: 'Acción común', text: '', slot: 'regular', idle, traits: { sigilo: { entra: true, ...(heavy && { peso: true }) } }, says: `Tira 1d20 con Inteligencia contra el escondite${heavy ? ', con desventaja por su armadura' : ''}. Escondido solo le llegan los ataques en área, y su siguiente golpe salta la defensa y no se puede esquivar` })
 /** Todo lo que un personaje lleva al combate. */
-export const heroMoves = (v: Row, b: Body, counted: (text: string, kind: string) => boolean): Move[] => {
+export const heroMoves = (v: Row, b: Body, counted: (text: string, kind: string) => boolean, race = ''): Move[] => {
   const list = (x: unknown): Row[] => typeof x === 'string' ? JSON.parse(x || '[]') : Array.isArray(x) ? x : []
-  return [...powerMoves(list(v.sheet.powers_json), b), ...classMoves(v.owned, b), ...geneMoves(list(v.sheet.genes_json)), ...gearMoves(list(v.sheet.gear_json), counted)]
+  const gear = list(v.sheet.gear_json), { why, heavy } = burden(gear)
+  const all = [hideMove(false, heavy), ...raceMoves(race), ...powerMoves(list(v.sheet.powers_json), b), ...classMoves(v.owned, b), ...geneMoves(list(v.sheet.genes_json)), ...gearMoves(gear, counted)]
+  return why ? all.map((m) => m.id === 'sigilo' || m.skill?.oculta || m.skill?.pide_sigilo ? { ...m, why, says: why } : m) : all
+}
+/** Junta lo que está en juego en la forma que espera el núcleo. */
+export function gather(on: Move[], night = false) {
+  const rasgos: Row = {}, estados: Effect[] = [], sigilo: Row = {}
+  const mix = (x: Row | undefined) => { for (const [k, v] of Object.entries(x ?? {}) as [string, any][]) sigilo[k] = k === 've_cerca' ? Math.max(sigilo[k] ?? 0, v) : k === 'tipo' || typeof v === 'boolean' ? v : typeof v === 'number' ? (sigilo[k] ?? 0) + v : [sigilo[k], v].filter(Boolean).join('+') }
+  for (const m of on) {
+    for (const [k, v] of Object.entries(m.traits ?? {})) if (k === 'sigilo') mix(v); else rasgos[k] = k === 'furia' && rasgos.furia ? `${rasgos.furia}+${v}` : k === 'reduce' || k.startsWith('iniciativa') ? (rasgos[k] ?? 0) + (v as number) : k === 'inmune' ? [...(rasgos.inmune ?? []), ...(v as string[])] : v
+    if (night) mix(m.night)
+    if (m.state && Object.keys(m.state).length) estados.push(m.state as Effect)
+  }
+  // El +2 del gen no se acumula con el de la raza. La armadura pesada resta, salvo a quien sabe llevarla.
+  const { peso, sin_peso, ve_gen, ve_raza, ...s } = sigilo
+  if (peso && !sin_peso) s.ventaja = (s.ventaja ?? 0) - 1
+  if (ve_gen || ve_raza) s.ve_mas = (s.ve_mas ?? 0) + Math.max(ve_gen ?? 0, ve_raza ?? 0)
+  return { habilidades: on.flatMap((m) => m.skill ? [m.skill] : []), rasgos: Object.keys(s).length ? { ...rasgos, sigilo: s } : rasgos, estados }
 }
