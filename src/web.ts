@@ -96,6 +96,7 @@ function start() {
   for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(e, () => { const idle = Date.now() - touched > 300_000; touched = Date.now(); if (idle) pulse() }, { passive: true })
   document.addEventListener('visibilitychange', () => { touched = Date.now(); pulse() })
   addEventListener('online', pulse)
+  setTimeout(pulse, 300)
   setInterval(pulse, 4000)
 }
 export function webCall<T>(cmd: string, args: object): Promise<T> {
