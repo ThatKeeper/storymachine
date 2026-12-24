@@ -38,6 +38,7 @@
 - **D-31** (autor) En el laboratorio cuenta todo menos la magia y las invocaciones, y el dado final sale de las piezas puestas. Las criaturas no esquivan ni usan el ataque de sacrificio salvo que una habilidad suya lo permita. Cada combatiente tiene su propio comportamiento, que se elige en su ficha. La acción menor va antes que la regular cuando la aprovecha. Sentencia Latente (Ejecutor) y Presencia del Adalid empiezan activas en el turno 0 sin gastar acción.
 - **D-32** (autor) En el laboratorio, a quien está en sigilo no se le puede atacar hasta que lo encuentran o sale por sí mismo. Tampoco le llegan ataques en área, golpes desviados ni estados de sus rivales. Esconderse es acción regular; con el Errante, menor.
 - **D-33** (autor) Quien tiene una habilidad para sumar otra estadística al Detectar Sigilo suma los puntos, no un dado: 20 de Inteligencia y 10 de Arcano son 1d20+3.
+- **D-36** (autor) «+1d» y «+1dx» son un dado más de los que ya se tiran: 3d20 pasa a 4d20. Dominio del Territorio (Golgoth) cuenta si pelea en su territorio, al atacar y al defender. Vigía de los Pactos (Sabuesos Entrópicos) cuenta contra el rival que se marque como Pacto Quebrado en su ficha del laboratorio; huir al morir el marcado no se simula.
 - **D-35** (autor) Con más de un enemigo a la vista, el Ejecutor marca a uno, ataca a otro hasta juntar las 3 cargas de Sentencia Latente y entonces le da su golpe más fuerte. Se puede quitar en su ficha del laboratorio. Marca a quien menos urge matar, guarda el golpe fuerte solo el último turno de carga, y no espera si no llega a otro o si el marcado está por debajo del 20 % de vida.
 - **D-34** (autor) La vida de una criatura sale solo de su Constitución, sin los demás dados ni el bono: con 3d20+15 son 20 × 5 = 100.
 
@@ -82,7 +83,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Laboratorio: la comida y la bebida se toman antes del combate. La Constitución que dan suma a la defensa y no a la vida, igual que la del equipo.
 - Laboratorio: un mineral que mueve al usuario sin gastar acción le da esos metros la próxima vez que ande. Los que protegen a los aliados cercanos suman 1 a su defensa. Mystralita cuenta la mitad del daño, como Thaen. Cada mineral dice en su línea lo que se ha contado.
 - Laboratorio: al sumar otra estadística para buscar se juntan los puntos y luego se divide entre 10. La Ecolocalización Depredadora del Golgoth suma otra vez su Inteligencia. El mineral que suma Destreza al buscar sigue la misma cuenta.
-- Laboratorio: Imitador de Voces (Acechador del Abismo) se usa una vez por combate, Carisma contra Arcano. Dominio del Territorio (Golgoth) y Vigía de los Pactos (Sabuesos Entrópicos) no cuentan porque su texto pone «+1d» sin decir las caras.
+- Laboratorio: Imitador de Voces (Acechador del Abismo) se usa una vez por combate, Carisma contra Arcano.
 - Laboratorio: «en territorio aliado» y la madriguera de la Araña Goliath cuentan según el territorio elegido en la escena.
 
 ## Sin automatizar

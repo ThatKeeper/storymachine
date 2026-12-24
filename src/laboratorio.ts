@@ -53,7 +53,9 @@ export function read(i: Input, b: Body): Move {
   if (fold(i.name) === 'hechizo re-dirigido') return no('Es de magia')
   if (/^cazador\|combate distante$/.test(fold(`${i.from}|${i.name}`))) return { ...out, slot: 'pasiva', traits: { aleja_menor: true }, says: 'Puede alejarse con la acción menor' }
   const own = TUNE[fold(`${i.from}|${i.name}`)] ?? TUNE[fold(i.name)]
-  if (/dominio del territorio$|vigia de los pactos$/.test(key)) return no('El documento pone «+1d» sin decir de cuántas caras')
+  // «+1d» y «+1dx» son un dado más de los que ya tira: 3d20 pasa a 4d20.
+  if (/^golgoth\|dominio del territorio$/.test(key)) return { ...out, slot: 'pasiva', when: 'base', state: { nombre: i.name, turnos: 999, ataque: '1dx', defensa: '1dx' }, says: 'En su territorio tira un dado más al atacar y al defender' }
+  if (/\|vigia de los pactos$/.test(key)) return { ...out, slot: 'pasiva', traits: { pacto: '1dx' }, says: 'Contra quien marques como Pacto Quebrado, tira un dado más al atacar con Arcano y al defender. Márcalo en «Cómo se comporta»' }
   if (i.passive && !own) return passive(i, t, b, out, no)
 
   // Lo que depende de cosas que aquí no existen.

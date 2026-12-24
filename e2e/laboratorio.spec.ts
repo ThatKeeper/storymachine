@@ -81,4 +81,8 @@ test('el dado final sale del equipo y cada uno se comporta como se le pide', asy
   // Lo elegido sigue ahí al volver a abrir la página.
   await page.reload(); await expect(b.getByText('Cómo se comporta, 1 cambio')).toBeVisible()
   await run.click(); await page.getByRole('button', { name: 'Medir' }).click(); await expect(page.locator('.diverge li').first()).toBeVisible(); await expect(page.getByRole('button', { name: 'Medir' })).toBeVisible({ timeout: 40_000 })
+  // Los Sabuesos solo ganan su dado extra contra quien se marque.
+  await b.getByRole('button', { name: 'Quitar' }).click(); await b.getByLabel('Añadir criatura').selectOption({ label: 'Sabuesos Entrópicos (Adulto), alta' }); await b.getByText('Cómo se comporta', { exact: true }).click()
+  await b.getByLabel('Pacto Quebrado', { exact: true }).selectOption({ label: 'Nara' }); await page.getByLabel('Combates', { exact: true }).fill('100'); await run.click()
+  await page.getByText('Ver un combate corriente').click(); await expect(page.locator('.lab-log')).toContainText('persigue a Nara: Pacto Quebrado')
 })

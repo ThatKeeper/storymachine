@@ -69,6 +69,8 @@ pub struct Stealth {
 #[serde(default)]
 pub struct Traits {
     pub primero: bool, pub sacrificio_libre: bool, pub sacrificio_extra: String,
+    /// Dado de más en ataques de Arcano y defensa contra el rival que se marque como «Pacto Quebrado».
+    pub pacto: String,
     pub regenera: i64, pub cada: i64, pub escudo: String,
     pub doble: String, pub critico_estado: Option<Effect>, pub impacto_estado: Option<Effect>, pub critico_dado: String,
     /// Por cada 25 % de vida perdida: dados y estadística (vacía: cualquiera).
@@ -260,7 +262,7 @@ impl Battle<'_> {
         if !open {
             let with = self.shield_stat(t);
             let (n, f) = (d.dice_n(with) as f64, d.faces(with) as f64);
-            let look = |x: &str| die_mv(d, x);
+            let look = |x: &str| if x == "x" { let f = d.faces("Constitución") as f64; ((f + 1.0) / 2.0, (f * f - 1.0) / 12.0) } else { die_mv(d, x) };
             let (mut dm, mut dv) = (n * (f + 1.0) / 2.0 * (100 - pierce) as f64 / 100.0 + if raw { 0.0 } else { d.fixed(with) as f64 }, n * (f * f - 1.0) / 12.0);
             for (e, sg) in [(d.def_extra.as_str(), 1.0), (self.guard(i, t, stat).as_str(), 1.0)].into_iter().chain(d.effects.iter().filter(|e| (e.contra.is_empty() || e.contra == a.id) && (e.salvo.is_empty() || e.salvo != a.id)).flat_map(|e| [(e.defensa.as_str(), 1.0), (e.menos_defensa.as_str(), -1.0)])) { if !e.is_empty() { let (x, y) = mv(e, &look); dm += sg * x; dv += y; } }
             let cut = (100 - d.effects.iter().map(|e| e.defensa_pct).max().unwrap_or(0)) as f64 / 100.0;
@@ -1256,11 +1258,21 @@ impl Battle<'_> {
         self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| weight(*a).total_cmp(&weight(*b))).map(|t| (self.who(t), from));
         if from > 0 { if let Some((p, _)) = self.live[w].prey { if let Some(t) = (0..self.c.fighters.len()).find(|x| self.who(*x) == p) { let m = format!("{} marca a {} antes de empezar.", self.f(i).name, self.f(t).name); self.c.say(m); } } }
     }
+    /// Un solo rival puede llevar la marca «Pacto Quebrado», y la elige el autor.
+    fn pact(&mut self, i: usize) {
+        let (die, who) = (self.traits(i).pacto.clone(), self.trato(i).pacto.clone());
+        if die.is_empty() || who.is_empty() { return; }
+        let Some(t) = (0..self.c.fighters.len()).find(|t| self.f(*t).side != self.f(i).side && self.mem(*t).grupo == who) else { return };
+        let (id, m) = (self.f(t).id.clone(), format!("{} persigue a {}: Pacto Quebrado.", self.f(i).name, self.f(t).name));
+        self.c.fighters[i].effects.push(Effect { nombre: "Vigía de los Pactos".into(), turnos: 999, ataque: die.clone(), con: "Arcano".into(), defensa: die, contra: id, ..Default::default() });
+        self.c.say(m);
+    }
     /// Turno 0: lo que se activa antes de empezar, sin gastar ninguna acción.
     fn prelude(&mut self) -> Res<()> {
         self.weigh();
         for i in 0..self.c.fighters.len() {
             if self.traits(i).acecho.1 > 0 { self.mark_prey(i, 1); }
+            self.pact(i);
             for k in 0..self.mem(i).habilidades.len() {
                 if !self.mem(i).habilidades[k].inicio { continue; }
                 let left = self.left(i);

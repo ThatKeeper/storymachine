@@ -30,6 +30,7 @@ const HOW: { id: string; label: string; options: [string, string][] }[] = [
   { id: 'cura_desde', label: 'Cura a los suyos', options: [['', 'Cuando rinde'], ['75', 'Por debajo del 75 %'], ['50', 'Por debajo del 50 %'], ['25', 'Por debajo del 25 %']] },
   { id: 'protege', label: 'Recibe golpes por otros', options: [['', 'Si salva a alguien'], ['siempre', 'Siempre que pueda'], ['nunca', 'Nunca']] },
   { id: 'marca', label: 'Marca del Ejecutor', options: [['', 'Carga 3 pegando a otro'], ['libre', 'Ataca a quien más le convenga']] },
+  { id: 'pacto', label: 'Pacto Quebrado', options: [['', 'Nadie']] },
   { id: 'huye', label: 'Intenta huir', options: [['', 'Nunca'], ['50', 'Por debajo del 50 %'], ['25', 'Por debajo del 25 %'], ['10', 'Por debajo del 10 %']] },
 ]
 // Una criatura no esquiva ni ataca en sacrificio por su cuenta.
@@ -82,7 +83,7 @@ export function UnitCard({ r, put, drop, kinds, rivals, foods, quick, base }: { 
       {u.kind !== 'bestia' && foods.length > 0 && <div className="cols">{['Comidas', 'Bebidas'].map((g) => <Pick key={g} label={g === 'Comidas' ? 'Ha comido' : 'Ha bebido'} empty="Nada" value={meal(g)} options={foods.filter((x) => x.group === g).map((x) => [x.name, x.name])} onChange={(x) => eat(g, x)} />)}</div>}
       {foods.filter((x) => u.meals?.includes(x.name)).map((x) => <p key={x.name} className="muted small">{x.name}: {x.says}</p>)}</details>
     <details><summary>Cómo se comporta{asked > 0 && `, ${asked} ${asked === 1 ? 'cambio' : 'cambios'}`}</summary>
-      <div className="cols lab-how">{HOW.filter((h) => h.id !== 'marca' || r.moves.some((m) => m.traits?.acecho && uses(u, m))).map((h) => { const o = (u.kind === 'bestia' && BEAST[h.id]) || h.options; return <Pick key={h.id} label={h.label} value={String(trato[h.id] ?? '')} options={h.id === 'objetivo' ? [...o, ...rivals.map(([k, n]): [string, string] => [`=${k}`, `A ${n}`])] : o} onChange={(x) => { const { [h.id]: _, ...rest } = trato; put({ ...u, trato: x ? { ...rest, [h.id]: x } : rest }) }} /> })}</div>
+      <div className="cols lab-how">{HOW.filter((h) => { const need = h.id === 'marca' ? 'acecho' : h.id === 'pacto' ? 'pacto' : ''; return !need || r.moves.some((m) => m.traits?.[need] && uses(u, m)) }).map((h) => { const o = (u.kind === 'bestia' && BEAST[h.id]) || h.options; return <Pick key={h.id} label={h.label} value={String(trato[h.id] ?? '')} options={h.id === 'objetivo' ? [...o, ...rivals.map(([k, n]): [string, string] => [`=${k}`, `A ${n}`])] : h.id === 'pacto' ? [...o, ...rivals] : o} onChange={(x) => { const { [h.id]: _, ...rest } = trato; put({ ...u, trato: x ? { ...rest, [h.id]: x } : rest }) }} /> })}</div>
       {u.kind === 'bestia' && u.auto && <p className="muted small">En autocacería el tipo de ataque lo decide el 1d2. Lo demás se respeta.</p>}
       {asked > 0 && <button className="link" onClick={() => put({ ...u, trato: undefined })}>Dejar todo como al principio</button>}</details>
     {!!r.moves.length && <details><summary>{used} de {Math.max(used, mine.length)} habilidades en juego</summary>

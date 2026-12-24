@@ -357,6 +357,26 @@ fn laboratorio_buscar_con_dos_estadisticas() {
     assert!(!two.is_empty() && two.iter().all(|l| l.contains("1d20+3")), "{two:?}");
 }
 
+/// «+1dx» es un dado más del mismo tipo, y el de los pactos solo vale contra el marcado.
+#[test]
+fn laboratorio_un_dado_mas() {
+    let t = T::new();
+    let go = |mine: Value, foe: Value| {
+        let m = |n: &str, x: Value| { let mut f = fighter(n, if n == "A" { "A" } else { "B" }, 20); f["stats"]["Arcano"] = json!(20); let mut m = json!({"fighter": f, "ataques": [{"name": "Arcano", "stat": "Arcano", "kind": "Normal"}], "grupo": n}); for (k, v) in x.as_object().unwrap() { m[k] = v.clone(); } m };
+        let x = t.ok("lab.battle", json!({"members": [m("A", foe), m("B", mine)], "runs": 600, "seed": "5"}));
+        (x["wins"][1].as_f64().unwrap() / 600.0, x["sample"]["log"].to_string())
+    };
+    let die = json!({"estados": [{"nombre": "Dominio", "turnos": 999, "ataque": "1dx", "defensa": "1dx"}]});
+    let (plain, _) = go(json!({}), json!({}));
+    let (more, _) = go(die, json!({}));
+    let (flat, _) = go(json!({"estados": [{"nombre": "Dominio", "turnos": 999, "ataque": "1d20", "defensa": "1d20"}]}), json!({}));
+    assert!(more > plain + 0.2 && (more - flat).abs() < 0.05, "{plain} {more} {flat}");
+    // Sin marcar a nadie no suma; marcado, lo mismo que un dado más.
+    let pact = |who: &str| go(json!({"rasgos": {"pacto": "1dx"}, "trato": {"pacto": who}}), json!({}));
+    let ((none, _), (hit, log)) = (pact(""), pact("A"));
+    assert!((none - plain).abs() < 0.05 && (hit - more).abs() < 0.05 && log.contains("Pacto Quebrado"), "{none} {hit}");
+}
+
 #[test]
 fn laboratorio_con_sigilo() {
     let t = T::new();

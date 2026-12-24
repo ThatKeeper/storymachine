@@ -23,6 +23,8 @@ pub struct Trato {
     pub protege: String,
     /// Con quien acumula cargas sobre un marcado: libre (pega a quien le convenga) o, vacío, pega a otro hasta tenerlas todas.
     pub marca: String,
+    /// Grupo del rival marcado como «Pacto Quebrado». Vacío: nadie.
+    pub pacto: String,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
