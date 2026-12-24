@@ -75,8 +75,16 @@ pub fn can_take(conn: &Connection, row: &Value) -> Res<()> {
 
 /// Hoja completa: totales, vida, puntos, avisos y tiers disponibles.
 /// Los avisos informan; nunca impiden guardar (decisión D-08).
-pub fn sheet(conn: &Connection, id: &str) -> Res<Value> {
-    let s = store::must(conn, "sheets", id)?;
+pub fn sheet(conn: &Connection, id: &str) -> Res<Value> { sheet_of(conn, store::must(conn, "sheets", id)?) }
+/// La misma hoja llevando puestas solo esas piezas, sin guardar nada: para probar otro equipo.
+pub fn sheet_with(conn: &Connection, id: &str, on: &[&str]) -> Res<Value> {
+    let mut s = store::must(conn, "sheets", id)?;
+    for g in s["gear_json"].as_array_mut().into_iter().flatten() { g["on"] = json!(g["id"].as_str().is_some_and(|x| on.contains(&x))); }
+    sheet_of(conn, s)
+}
+fn sheet_of(conn: &Connection, s: Value) -> Res<Value> {
+    let id = s["id"].as_str().unwrap_or("").to_string();
+    let id = id.as_str();
     let r = current(conn)?;
     let p = &r["personaje"];
     let owned = store::query(conn, "SELECT st.id AS link_id, st.level, t.*, c.name AS class_name, c.base FROM sheet_tiers st JOIN class_tiers t ON t.id=st.tier_id JOIN classes c ON c.id=t.class_id WHERE st.sheet_id=?1 ORDER BY st.level, c.base DESC, c.name, t.tier", &[id.to_string().into()])?;

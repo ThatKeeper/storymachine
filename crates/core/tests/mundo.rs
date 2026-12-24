@@ -328,7 +328,11 @@ fn laboratorio_con_sigilo() {
     // Esconderse ayuda y da golpes que saltan la defensa; sin dónde esconderse no se intenta, y cuanto más difícil, menos rinde.
     let x = go(shade(json!({})), json!({}), 10);
     assert!(wins(&x) > wins(&plain) + 0.1, "{} contra {}", wins(&x), wins(&plain));
-    assert!(used(&x, 0, "Ataque desde sigilo") > 0.5); assert!(used(&x, 1, "Detectar Sigilo") > 0.2);
+    assert!(used(&x, 0, "Ataque desde sigilo") > 0.5);
+    // Por defecto se esconde y golpea en el mismo turno; si espera al final, el rival tiene tiempo de buscarlo.
+    let mut late = shade(json!({})); late["trato"] = json!({"sigilo": "final"}); let late = go(late, json!({}), 10);
+    assert!(used(&late, 1, "Detectar Sigilo") > 0.2 && used(&x, 1, "Detectar Sigilo") < used(&late, 1, "Detectar Sigilo"));
+    let mut never = shade(json!({})); never["trato"] = json!({"sigilo": "nunca"}); assert_eq!(used(&go(never, json!({}), 10), 0, "Entrar en Sigilo"), 0.0);
     assert!(x["sample"]["log"].to_string().contains("entra en sigilo") && x["sample"]["log"].to_string().contains("sale del sigilo"));
     assert_eq!(used(&go(shade(json!({})), json!({}), 0), 0, "Entrar en Sigilo"), 0.0);
     assert!(used(&go(shade(json!({"siempre": true})), json!({}), 0), 0, "Entrar en Sigilo") > 0.5);
@@ -346,6 +350,59 @@ fn laboratorio_con_sigilo() {
     let y = go(smoke, json!({}), 10); assert!(used(&y, 0, "Humo") > 0.5 && used(&y, 0, "Señuelo") > 0.3 && wins(&y) > wins(&plain));
     let total = go(json!({"habilidades": [{"name": "Paso", "hueco": "regular", "cd": 10, "oculta": "total"}]}), json!({}), 10);
     assert!(used(&total, 0, "Paso") > 0.3);
+}
+
+#[test]
+fn laboratorio_se_comporta_como_se_pide() {
+    let t = T::new();
+    let one = |n: &str, side: &str, extra: Value| { let mut m = json!({"fighter": fighter(n, side, 25), "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": n}); for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); } m };
+    let go = |m: Vec<Value>| t.ok("lab.battle", json!({"members": m, "runs": 200, "seed": "42"}));
+    let wins = |x: &Value| x["wins"][0].as_f64().unwrap() / 200.0;
+    let used = |x: &Value, k: usize, n: &str| x["members"][k]["used"].as_array().unwrap().iter().find(|u| u[0] == n).map_or(0.0, |u| u[1].as_f64().unwrap());
+    let plain = go(vec![one("A", "A", json!({})), one("B", "B", json!({}))]);
+    let log = |x: &Value| x["sample"]["log"].to_string();
+    // Una criatura no esquiva ni ataca en sacrificio; un personaje sí, y se puede pedir o prohibir a cualquiera.
+    let nimble = |x: Value| { let mut m = one("B", "B", x); m["fighter"]["stats"]["Destreza"] = json!(60); m };
+    let dodges = |x: Value| go(vec![one("A", "A", json!({})), nimble(x)])["members"][1]["dodges"].as_f64().unwrap();
+    assert!(dodges(json!({})) > 0.3); assert_eq!(dodges(json!({"bestia": true})), 0.0); assert_eq!(dodges(json!({"trato": {"esquiva": "nunca"}})), 0.0);
+    assert!(dodges(json!({"bestia": true, "trato": {"esquiva": "convenga"}})) > 0.3);
+    let bold = |x: Value| used(&go(vec![one("A", "A", json!({})), one("B", "B", x)]), 1, "Ataque de sacrificio");
+    assert_eq!(bold(json!({"bestia": true})), 0.0); assert!(bold(json!({"bestia": true, "trato": {"sacrificio": "siempre"}})) > 0.8);
+    assert!(bold(json!({"bestia": true, "rasgos": {"sacrificio_libre": true}})) > 0.5); assert_eq!(bold(json!({"trato": {"sacrificio": "nunca"}})), 0.0);
+    // El objetivo que se pide es el que recibe los golpes.
+    let aim = |o: &str| { let x = go(vec![one("A", "A", json!({"trato": {"objetivo": o}})), one("B", "B", json!({})), one("C", "B", json!({}))]); (x["members"][1]["taken"].as_f64().unwrap(), x["members"][2]["taken"].as_f64().unwrap()) };
+    let (b, c) = aim("=C"); assert!(c > b * 2.0, "{b} {c}"); let (b, c) = aim("=B"); assert!(b > c * 2.0, "{b} {c}");
+    // Turno 0: el adalid marca y el ejecutor empieza a acechar sin gastar nada.
+    let calm = json!([{"name": "Presencia", "hueco": "menor", "cd": 0, "inicio": true, "marca": true, "grupo": [{"nombre": "Presencia", "turnos": 99, "defensa": "1d15"}]}]);
+    let x = go(vec![one("A", "A", json!({"habilidades": calm})), one("B", "B", json!({}))]);
+    assert!(log(&x).contains("empieza con Presencia activa")); assert_eq!(used(&x, 0, "Presencia"), 1.0); assert!(wins(&x) > wins(&plain) + 0.1);
+    let x = go(vec![one("A", "A", json!({"rasgos": {"acecho": ["d5", 3]}})), one("B", "B", json!({}))]);
+    assert!(log(&x).contains("marca a B antes de empezar") && wins(&x) > wins(&plain));
+    // Una habilidad que sale del sigilo mantiene los dos golpes ocultos.
+    let twin = |a: bool| { let x = go(vec![one("A", "A", json!({"rasgos": {"sigilo": {"entra": true, "menor": true, "ventaja": 1}}, "habilidades": [{"name": "Daga", "hueco": "regular", "cd": 6, "golpes": 2, "objetivos": 1, "acecha": a, "si_critico": "1d10"}]})), one("B", "B", json!({}))]); (used(&x, 0, "Ataque desde sigilo"), wins(&x)) };
+    let (p, q) = (twin(true), twin(false)); assert!(p.0 > q.0 + 0.3 && p.1 > q.1, "{p:?} {q:?}");
+    // Bonos con condición y respuestas.
+    let helps = |r: Value| { let x = go(vec![one("A", "A", json!({"rasgos": r.clone()})), one("B", "B", json!({}))]); assert!(wins(&x) > wins(&plain) + 0.04, "{r}: {} contra {}", wins(&x), wins(&plain)); };
+    for r in [json!({"bonos": [{"en": "ataque", "si": "vida_bajo", "n": 50, "dado": "2d10"}]}), json!({"bonos": [{"en": "defensa", "si": "siempre", "dado": "1d10"}]}), json!({"bonos": [{"en": "reduce", "si": "siempre", "dado": "3"}]}), json!({"al": [{"cuando": "defiendo", "cura": "1d10"}]}), json!({"al": [{"cuando": "recibo", "cac": 1, "dano": "1d5"}]}), json!({"fenix": true}), json!({"minimo": 12}), json!({"ante_pct": {"Normal": -30}})] { helps(r); }
+    // Los estados duran lo que dicen los rasgos de quien los recibe, y a quien es inmune no le tocan.
+    let poison = |r: Value| go(vec![one("A", "A", json!({"ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Tóxico"}]})), one("B", "B", json!({"rasgos": r}))]);
+    let base = wins(&poison(json!({}))); assert!(wins(&poison(json!({"inmune_a": ["veneno"]}))) < base - 0.04); assert!(wins(&poison(json!({"mitades": ["veneno"]}))) <= base);
+    // Escaramuzas: una por ronda como mucho, y solo cuando se da su condición.
+    let x = go(vec![one("A", "A", json!({"rasgos": {"escaramuzas": ["dedo en la llaga"]}, "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Sangrado"}]})), one("B", "B", json!({}))]);
+    let k = used(&x, 0, "Dedo en la Llaga"); assert!(k > 0.5 && k <= x["rounds"]["p90"].as_f64().unwrap(), "{k}");
+    assert_eq!(used(&go(vec![one("A", "A", json!({"rasgos": {"escaramuzas": ["dedo en la llaga", "abrelatas"]}})), one("B", "B", json!({}))]), 0, "Dedo en la Llaga"), 0.0);
+    // Cubrir a los demás, cargas de castigo y retirada.
+    let x = go(vec![one("A", "A", json!({"habilidades": [{"name": "Retribución", "hueco": "defensiva", "cd": 12, "defensa": "castigo", "coste_pct": 10}]})), one("B", "B", json!({}))]); assert!(used(&x, 0, "Retribución") > 0.8);
+    let x = go(vec![one("A", "A", json!({"trato": {"huye": 40}})), one("B", "B", json!({}))]); assert!(x["members"][0]["fled"].as_f64().unwrap() > 0.05);
+    // Un mínimo al dado, un paso más corto, empujar sin golpear y un estado que vuelve a quien lo puso.
+    helps(json!({"bonos": [{"en": "suelo", "si": "siempre", "dado": "18"}]}));
+    let x = go(vec![one("A", "A", json!({"habilidades": [{"name": "Garra", "hueco": "menor", "cd": 2, "empuja": 2}], "trato": {"distancia": "lejos"}})), one("B", "B", json!({}))]); assert!(used(&x, 0, "Garra") > 0.5);
+    let x = go(vec![one("A", "A", json!({"rasgos": {"madriguera": true}})), { let mut m = one("B", "B", json!({})); m["fighter"]["pos"] = json!(4); m }]); assert!(log(&x).contains("madriguera"));
+    let curse = json!([{"name": "Maldecir", "hueco": "menor", "una": true, "enemigos": [{"nombre": "Débil", "turnos": 9, "menos_ataque": "8"}]}]);
+    let hexed = |r: Value| wins(&go(vec![one("A", "A", json!({"habilidades": curse.clone()})), one("B", "B", json!({"rasgos": r}))])); assert!(hexed(json!({"espejo": true})) < hexed(json!({})) - 0.1);
+    // El resumen trae la curva de vida y de dónde sale el daño.
+    let c = plain["curve"].as_array().unwrap(); assert!(c.len() > 2 && c[0] == json!([1.0, 1.0]) && c.last().unwrap()[0].as_f64().unwrap() < 0.8);
+    let m = &plain["members"][0]; let by: f64 = m["by"].as_array().unwrap().iter().map(|x| x[1].as_f64().unwrap()).sum(); assert!((by - m["dealt"].as_f64().unwrap()).abs() < 0.5);
 }
 
 #[test]
@@ -675,6 +732,11 @@ fn las_pasivas_que_siempre_cuentan_llegan_a_los_dados() {
     t.ok("combat.do", json!({"id": e["id"], "do": "add_sheet", "sheet_id": id, "side": "A"}));
     let f = t.list("encounters", json!({}))[0]["state_json"]["fighters"][0].clone();
     assert_eq!((&f["weapons"][0]["extra"], &f["atk_extra"], &f["def_extra"]), (&json!("2d5+1"), &json!("1d4"), &json!("1d5")));
+    // El laboratorio prueba otras piezas sin tocar la hoja.
+    let lab = |x: Value| t.ok("lab.sheets", json!({"ids": [x]}))[0]["fighter"].clone();
+    let (all, bare) = (lab(id.clone()), lab(json!({"id": id, "key": 3, "puesto": ["r"]})));
+    assert_eq!((&all["weapons"][0]["extra"], bare["weapons"].as_array().map(Vec::len), &bare["atk_extra"]), (&json!("2d5+1"), Some(0), &json!("1d4")));
+    assert_eq!(lab(id)["weapons"].as_array().map(Vec::len), Some(1));
 }
 
 #[test]

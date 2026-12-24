@@ -1,4 +1,5 @@
 // Armas, armaduras, escudos y joyería según «Items y minería»: tipos, ranuras, calidad, yunque y la plantilla de Discord.
+import type { Row } from './api'
 import type { Thing } from './catalogo'
 import { fold } from './codice'
 import { tidy } from './ficha'
@@ -111,7 +112,7 @@ export function adds(g: Gear): string[] {
 /** La mitad de cada estadística secundaria, como dado. */
 export const halves = (g: Gear, base: Record<string, number>): [string, string][] => (g.stats ?? []).slice(1).map((s) => [s, `1d${Math.max(1, Math.floor(base[s] / 2))}`])
 const half = (g: Gear, base: Record<string, number>) => halves(g, base).map(([, d]) => d).join('+')
-const join = (l: (string | number | undefined)[]) => tidy(l.filter(Boolean).join('+').replace(/\+-/g, '-'))
+export const join = (l: (string | number | undefined)[]) => tidy(l.filter(Boolean).join('+').replace(/\+-/g, '-'))
 /** La tirada del arma o de la defensa: dado principal, sus bonos y dados, y la mitad de la segunda estadística.
     Un arma suma además lo que otras piezas puestas dan al atacar. */
 export function rollOf(g: Gear, base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>, gear: Gear[] = []): string {
@@ -123,6 +124,12 @@ export function rollOf(g: Gear, base: Record<string, number>, bonus: Record<stri
 /** La defensa con todo lo puesto a la vez, igual que la suma el combate. */
 export const defenseOf = (gear: Gear[], base: Record<string, number>, bonus: Record<string, number>, dice: Record<string, string>) =>
   join([`1d${base[C]}`, bonus[C], dice[C], ...gear.filter((g) => g.on).map(seal).flatMap((g) => [g.kind === 'arma' ? '' : half(g, base), g.defense, ...g.defense_dice!])])
+/** De dónde sale cada punto y cada dado de una estadística: raza, clases, genética, objetos y otros. */
+export function sources(v: Row, sheet: Row, s: string): string[] {
+  const on = (sheet.gear_json as Gear[]).filter((g) => g.on), items = ((sheet.items_json ?? []) as Row[]).filter((i) => i.name && i.on), signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`)
+  return ([[sheet.race_json?.[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética'], ...items.map((i) => [i.bonuses?.[s], i.name]), ...on.map((g) => [g.bonuses?.[s], g.name]), [sheet.bonuses_json?.[s], 'otros']] as [number | undefined, string][]).filter(([n]) => n).map(([n, t]) => `${signed(n!)} ${t}`)
+    .concat((v.class_dice[s] as Row[]).map((d) => `+${d.text} ${d.from}`), on.flatMap((g) => (g.dice?.[s] ?? []).map((d) => `+${d} ${g.name}`)))
+}
 /** Las piezas guardadas con una versión anterior se vuelven a calcular. */
 const plain = (x: unknown): string => JSON.stringify(x, (_, y) => (y && typeof y === 'object' && !Array.isArray(y) ? Object.fromEntries(Object.entries(y).sort(([a], [b]) => (a < b ? -1 : 1))) : y))
 export const stale = (gear: Gear[]) => gear.some((g) => plain(g) !== plain(seal(g)))

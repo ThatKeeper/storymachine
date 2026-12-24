@@ -35,6 +35,7 @@
 - **D-28** (autor) El laboratorio enfrenta dos bandos de personajes y criaturas, hasta 16 en total. Cada criatura pelea en autocacería (1d2 al empezar su turno: 1, su ataque físico; 2, Arcano; las habilidades, en cuanto le sirven) o en modo normal, eligiendo lo que más le conviene. Los personajes siempre eligen lo más estratégico. Las habilidades se leen de su texto; cada una enseña lo que se entendió y se puede quitar.
 - **D-29** (autor) El Mapa del Mundo Conocido de `ThatKeeper/DnD-tools` vive dentro de la aplicación (`src/mapa`), sin su rastreador de combate. Cada nombre del mapa es un lugar con ficha: nombre, sitio y tipo son los mismos en los dos lados. Las tres notas al margen («¡No navegar!» y compañía) no son lugares. Los nombres entran como canon por ser del autor, sin resumen: el mapa no dice nada más de ellos. Marcadores, rutas y etiquetas se guardan con el mundo y van en sus copias.
 - **D-30** (autor) Hay un solo mundo para todos, en una base Postgres conectada en Vercel. Cualquiera que entra lee, crea, cambia y borra, sin clave; las fotos de los documentos conservan la suya. Se fusiona campo a campo y gana lo último que llega. Los datos antiguos de cada navegador se suben solos y nunca pisan lo que ya hay. Lo borrado queda marcado en la base, no eliminado.
+- **D-31** (autor) En el laboratorio cuenta todo menos la magia y las invocaciones, y el dado final sale de las piezas puestas. Las criaturas no esquivan ni usan el ataque de sacrificio salvo que una habilidad suya lo permita. Cada combatiente tiene su propio comportamiento, que se elige en su ficha. La acción menor va antes que la regular cuando la aprovecha. Sentencia Latente (Ejecutor) y Presencia del Adalid empiezan activas en el turno 0 sin gastar acción.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -63,13 +64,21 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Laboratorio: la curación de Fuente de Vida se reparte: primero al aliado que está peor y lo que sobra, al siguiente.
 - Laboratorio: la Fuerza que quita Presencia Aplastante se descuenta desde el principio del combate.
 - La sobrearmadura no se defiende, no se suma y, desde que se rompe, su dueño espera 5 turnos para llevar otra. Vale en la mesa y en el laboratorio.
-- Laboratorio: todos empiezan a 0 metros. Las invocaciones, los objetos de un uso y los hechizos no se simulan, y la habilidad que depende de ellos lo dice.
+- Laboratorio: todos empiezan a 0 metros. La distancia inicial se puede cambiar en la escena. Las invocaciones y los hechizos no se simulan, y la habilidad que depende de ellos lo dice. De los objetos de un uso cuentan las flechas; las pociones y las plantas no, porque los documentos no dicen qué hacen.
 - Sigilo: se tira 1d20 con Inteligencia contra el escondite del lugar (10 si no se cambia). Los personajes pueden esconderse si su equipo lo permite; las criaturas, solo si su ficha lo dice. Buscar puede cualquiera.
 - Sigilo: el documento no dice qué protege. Se entiende que a quien está escondido solo le llegan los ataques en área.
 - Sigilo: vale atacar con cualquier estadística. Solo el primer golpe, o todo el ataque en área, salta la defensa. En Tormenta de Ejecución el rival se defiende de cada golpe, como dice su texto.
 - Sigilo: «-1 el CD para entrar en sigilo» de los Kionomo es un turno menos de espera, como en el resto de acciones. Lo mismo dicen los Ninfeé, pero la casta no se guarda en la ficha y no se cuenta.
 - Sigilo: dos armas con Thalvior suman las dos, igual que los demás dados del equipo.
-- Sin simular en el sigilo: Contraesquema, Plata Zorruna, el +1d2 al esquivar de los Elfos y las escaramuzas.
+- Laboratorio: esconderse gasta la acción regular, como dice el documento, salvo para quien tiene una habilidad que lo hace con la menor. En la escena se puede poner como menor para todos.
+- Laboratorio: Daga Relámpago desde el sigilo cuenta sus dos golpes como ocultos; el asesino sale del sigilo al acabar el segundo.
+- Laboratorio: Sentencia Latente cuenta el turno 0 como su primera acumulación. Presencia del Adalid solo gasta la acción menor al cambiar de enemigo marcado.
+- Laboratorio: Presencia, réquiems y demás efectos sobre «el grupo» alcanzan a todo el bando. «Réquiem disonante» son los 30 réquiems.
+- Laboratorio: las escaramuzas saltan solas cuando se da su condición, una por ronda. Las que un personaje no tiene se pueden probar y empiezan sin marcar.
+- Laboratorio: la comida y la bebida se toman antes del combate. La Constitución que dan suma a la defensa y no a la vida, igual que la del equipo.
+- Laboratorio: un mineral que mueve al usuario sin gastar acción le da esos metros la próxima vez que ande. Los que protegen a los aliados cercanos suman 1 a su defensa. Mystralita cuenta la mitad del daño, como Thaen. Cada mineral dice en su línea lo que se ha contado.
+- Laboratorio: Imitador de Voces (Acechador del Abismo) se usa una vez por combate, Carisma contra Arcano. Dominio del Territorio (Golgoth) y Vigía de los Pactos (Sabuesos Entrópicos) no cuentan porque su texto pone «+1d» sin decir las caras.
+- Laboratorio: «en territorio aliado» y la madriguera de la Araña Goliath cuentan según el territorio elegido en la escena.
 
 ## Sin automatizar
 - Las habilidades de clase se muestran en la mesa, pero sus efectos se aplican a mano. Solo el laboratorio las usa.

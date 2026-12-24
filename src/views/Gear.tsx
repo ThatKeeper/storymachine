@@ -2,7 +2,7 @@ import { type ClipboardEvent, Fragment, useMemo, useRef, useState } from 'react'
 import { act, type Row, toast } from '../api'
 import type { Thing } from '../catalogo'
 import { fold } from '../codice'
-import { adds, blankGear, counts, damageOf, defenseOf, halves, type Gear, type Kind, KIND, mineralsFor, pieceNotes, plusOf, QUALITY, range, readGear, rollOf, seal, secondOf, slotsOf, type Type, typeName, typeOf, TYPES, wear, withSecond, wornNotes, writeGear } from '../equipo'
+import { adds, blankGear, counts, damageOf, defenseOf, halves, type Gear, type Kind, KIND, mineralsFor, pieceNotes, plusOf, QUALITY, range, readGear, rollOf, seal, secondOf, slotsOf, sources, type Type, typeName, typeOf, TYPES, wear, withSecond, wornNotes, writeGear } from '../equipo'
 import { die, sign } from '../ficha'
 import { Block } from '../foro'
 import { CardPhoto, Cover, Photos, upload, useCovers } from '../fotos'
@@ -100,10 +100,9 @@ export function Worn({ gear, stats, v, name, id }: { gear: Gear[]; stats: Row; v
 
 /** En la hoja: lo que se tira de verdad, con la estadística, sus bonos y todo lo que lleva puesto. */
 export function FinalDice({ draft, v, name }: { draft: Row; v: Row; name: string }) {
-  const base = draft.stats_json as Record<string, number>, on = (draft.gear_json as Gear[]).filter((g) => g.on), items = (draft.items_json as Row[]).filter((i) => i.name && i.on)
+  const base = draft.stats_json as Record<string, number>, on = (draft.gear_json as Gear[]).filter((g) => g.on)
   const roll = async (what: string, expression: string) => { const r = await act('roll', { expression, sheet_id: '', stats: {}, label: `${what} de ${name}` }); if (r) toast(`${what}: ${r.total} (${expression})`) }
-  const from = (s: string) => [[v.sheet.race_json[s], 'raza'], [v.class_bonus[s], 'clases'], [v.gene_bonus[s], 'genética'], ...items.map((i) => [i.bonuses?.[s], i.name]), ...on.map((g) => [g.bonuses?.[s], g.name]), [draft.bonuses_json[s], 'otros']].filter(([n]) => n).map(([n, t]) => `${sign(n)} ${t}`)
-    .concat((v.class_dice[s] as Row[]).map((d) => `+${d.text} ${d.from}`), on.flatMap((g) => (g.dice?.[s] ?? []).map((d) => `+${d} ${g.name}`)))
+  const from = (s: string) => sources(v, draft, s)
   const cell = (what: string, x: string, why: string) => { const [lo, hi] = range(x); return <li key={what}><h3>{what}</h3><button aria-label={`Tirar ${what}: ${x}`} onClick={() => void roll(what, x)}>{x}</button><b>{lo === hi ? `Siempre ${lo}` : `De ${lo} a ${hi}`}</b><small>{why}</small></li> }
   // Pasivas con dados o bonos que solo valen en ciertas situaciones: se recuerdan, no se suman.
   const auto = new Set(STATS.flatMap((s) => (v.class_dice[s] as Row[]).map((d) => d.from))), when = (v.owned as Row[]).filter((t) => t.kind !== 'bono' && (t.kind === 'pasiva' || !t.action) && /\dd\d|\dd\(|\+\s?\d/.test(t.body) && !(auto.has(t.class_name) && /en todas las tiradas|toda acción que|en tiradas de/i.test(t.body)))

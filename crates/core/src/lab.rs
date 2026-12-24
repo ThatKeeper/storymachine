@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+mod momento;
+use momento::*;
+
 /// Lo que el laboratorio entiende de una habilidad activa.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +38,16 @@ pub struct Skill {
     /// Sigilo: `oculta` esconde (`tras_atacar` o `total`), `no_rompe` pega sin salir de él, `pide_sigilo` exige estar escondido.
     /// `se_defiende`: aunque salga del sigilo, el rival se defiende. `si_sangra`: dados de más contra quien sangra.
     pub oculta: String, pub no_rompe: bool, pub pide_sigilo: bool, pub se_defiende: bool, pub si_sangra: String,
+    /// Cuándo quiere el autor que se use, clase de la que viene, usos por combate y si es algo que se consume.
+    pub cuando: String, pub clase: String, pub usos: i64, pub consumible: bool,
+    /// Se hace antes del primer turno sin gastar acción; no puede apuntar a su presa; todos sus golpes salen del sigilo.
+    pub inicio: bool, pub otro_marcado: bool, pub acecha: bool,
+    /// Dados para los golpes siguientes si uno es crítico, dados para el próximo ataque por cada enemigo alcanzado y si los estados piden crítico.
+    pub si_critico: String, pub por_impacto: String, pub solo_critico: bool,
+    /// Turnos que alarga el sangrado, o todo lo malo que llevan los rivales; flechas que deja en el aire; trae a un aliado a su lado.
+    pub sangra_mas: i64, pub prolonga: i64, pub flechas: i64, pub trae: bool,
+    /// La recarga empieza cuando se rompe su sobrearmadura; no defiende hasta su próximo turno.
+    pub al_romper: bool, pub quieto: bool,
 }
 /// Lo que cambia esconderse y descubrir a quien se esconde.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -82,6 +95,31 @@ pub struct Traits {
     pub descanso: i64, pub ciclope: bool, pub corazon_pct: i64, pub botin: (String, i64),
     pub iniciativa: i64, pub iniciativa_grupo: i64, pub imponente: bool, pub reduce: i64,
     pub sigilo: Stealth,
+    /// Bonos con condición, respuestas, plazos de estados y lo que lleva mientras está malherido.
+    pub bonos: Vec<Bono>, pub al: Vec<Al>, pub plazos: Vec<Plazo>, pub mientras: Vec<Mientras>,
+    /// Turnos que duran de más sus mejoras; clases de estado que no le afectan o cuyo daño le hace la mitad; los de estadística le quitan el doble.
+    pub mejoras: i64, pub inmune_a: Vec<String>, pub mitades: Vec<String>, pub degenera: bool,
+    /// Cuánto más o menos lo buscan los rivales, solo las criaturas o mientras pase de esa vida (%); él no mira prioridades.
+    pub prioridad: i64, pub prioridad_bestias: i64, pub llama: i64, pub sin_prioridad: bool,
+    /// Suma a los desafíos y turnos que cambian las recargas de las acciones comunes.
+    pub desafio: i64, pub recargas: BTreeMap<String, i64>,
+    /// Metros de más al andar, solo en su primer turno o al alejarse (multiplica); alejarse con la acción menor; escapar desde más cerca o más fácil; nadie huye de él.
+    pub paso: i64, pub arranque: i64, pub aleja: i64, pub aleja_menor: bool, pub escapa: i64, pub escapa_facil: i64, pub rastrea: bool, pub madriguera: bool,
+    pub escaramuzas: Vec<String>,
+    /// Daño de más o de menos (%) según el tipo; la mitad de lo que le hagan con un ataque de sacrificio.
+    pub ante_pct: BTreeMap<String, i64>, pub medio_sacrificio: bool,
+    /// Pifias que repite al atacar y al defender, dados de defensa de una sola vez y mínimos de sus dados.
+    pub repite_pifia: i64, pub repite_defensa: i64, pub salva: String, pub minimo: i64, pub minimo_defensa: i64,
+    /// Críticos que recibe como golpes normales; queda con 1 de vida una vez; tino al esquivar (dados, fijo y ventaja).
+    pub frena_critico: i64, pub fenix: bool, pub esquiva_bono: String, pub esquiva_mas: i64, pub esquiva_ventaja: i64,
+    /// Un esquive crítico devuelve los golpes a distancia; defenderse del todo no le impide atacar; estadísticas con las que también puede defender.
+    pub devuelve: bool, pub absoluta_ataca: bool, pub defiende_con: Vec<String>,
+    /// Con un 4 en 1d4 el golpe va a otro aliado; dado para los suyos mientras toca; puede proteger a quien tiene al lado.
+    pub aroma: bool, pub recita: String, pub protector: bool,
+    /// Lo que suman todas sus curas y solo la primera; sacrificio sin recarga bajo la mitad de la vida; metros de más de alcance.
+    pub cura_extra: String, pub cura_primera: String, pub bajo_sacrificio: bool, pub alcance: i64,
+    /// Devuelve una vez un estado a quien lo puso; dado desde el que un golpe oculto no lo descubre.
+    pub espejo: bool, pub sigue_oculto: i64,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -92,14 +130,18 @@ pub struct Member {
     pub fighter: Fighter, pub ataques: Vec<Strike>, pub habilidades: Vec<Skill>, pub rasgos: Traits, pub estados: Vec<Effect>,
     /// Criatura en autocacería: 1d2 decide el tipo de ataque y sus habilidades salen en cuanto sirven.
     pub auto: bool, pub grupo: String,
+    /// Criatura (no esquiva ni ataca en sacrificio por su cuenta), clase principal y cómo quiere el autor que pelee.
+    pub bestia: bool, pub clase: String, pub trato: Trato,
 }
 #[derive(Clone, Default)]
-struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<String, usize>, rolls: [usize; 2], with: BTreeMap<String, usize> }
+struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<String, usize>, rolls: [usize; 2], with: BTreeMap<String, usize>,
+    /// Con qué hizo el daño; golpes que dio, que hicieron daño y críticos; ataques que esquivó; mayor golpe y veces que huyó.
+    by: BTreeMap<String, i64>, tries: usize, lands: usize, crits: usize, dodges: usize, top: i64, fled: usize }
 /// Escondido: su tirada, turnos que lleva, turnos que le quedan (0: hasta que ataque), si atacar no lo descubre y si ya atacó así.
 #[derive(Clone, Default)]
 struct Hid { roll: i64, turns: i64, left: i64, firm: bool, loud: bool }
 #[derive(Clone, Default)]
-struct Live { hid: Option<Hid>, hides: i64, cries: i64, quiet: bool, mark: Option<usize>, ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
+struct Live { hid: Option<Hid>, hides: i64, cries: i64, quiet: bool, mark: Option<usize>, ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, hold: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
 
 /// Rachas: aciertos seguidos al atacar, aciertos que dan defensa y ataques fallados en su contra.
 const HIT: u8 = 0; const WARD: u8 = 1; const MISS: u8 = 2;
@@ -137,10 +179,12 @@ impl Known {
     fn new(m: &[Member], r: &Value, hide: i64) -> Self {
         Known { hide, kinds: r["tipos_de_dano"].as_object().into_iter().flatten().map(|(k, t)| (k.clone(), t["ignora_defensa"] == true, t["ignora_fijos"] == true, int(t, "/ignora_const_pct", 0), int(t, "/multiplica_vs_anomalo", 1))).collect(),
             reach: STATS.iter().map(|s| (int(r, &format!("/combate/rangos/{s}/0"), 0), int(r, &format!("/combate/rangos/{s}/1"), 1))).collect(), limit: int(r, "/combate/limite_metros", 5),
-            plain: m.iter().map(|x| { let t = &x.rasgos; t.furia.is_empty() && !t.grito && t.metro.1 == 0 && t.remate == 0 && t.sangre == 0 && t.racha_ataque.1 == 0 && t.racha_fallo.1 == 0 && t.companero.1 == 0 && t.racha_defensa.1 == 0 && t.dolor.is_empty() && t.contra_magia.is_empty() && t.lejos.is_empty() && t.marea.1 == 0 && t.acecho.1 == 0 && t.botin.1 == 0 }).collect() }
+            plain: m.iter().map(|x| { let t = &x.rasgos; t.furia.is_empty() && !t.grito && t.metro.1 == 0 && t.remate == 0 && t.sangre == 0 && t.racha_ataque.1 == 0 && t.racha_fallo.1 == 0 && t.companero.1 == 0 && t.racha_defensa.1 == 0 && t.dolor.is_empty() && t.contra_magia.is_empty() && t.lejos.is_empty() && t.marea.1 == 0 && t.acecho.1 == 0 && t.botin.1 == 0 && t.bonos.is_empty() }).collect() }
     }
 }
-struct Battle<'a> { k: &'a Known, c: Combat, m: &'a [Member], live: Vec<Live>, out: Vec<Side>, r: &'a Value, threat: Vec<f64>, weighed: i64 }
+struct Battle<'a> { k: &'a Known, c: Combat, m: &'a [Member], live: Vec<Live>, memos: Vec<Memo>, out: Vec<Side>, r: &'a Value, threat: Vec<f64>, weighed: i64,
+    /// Nombre de lo que se está usando y vida de cada bando al acabar cada ronda.
+    cause: String, curve: Vec<[i64; 2]> }
 
 impl Battle<'_> {
     fn f(&self, i: usize) -> &Fighter { &self.c.fighters[i] }
@@ -174,6 +218,7 @@ impl Battle<'_> {
         if tr.botin.1 > 0 { let k = self.live[self.who(i)].beaten.min(tr.botin.1); if k > 0 { out.push(format!("{k}{}", tr.botin.0)); } }
         if let Some((_, k)) = self.live[self.who(i)].prey.filter(|p| tr.acecho.1 > 0 && p.0 == self.who(t) && p.1 > 0) { out.push(format!("{k}{}", tr.acecho.0)); }
         if tr.companero.1 > 0 { let k = (self.allies(i).iter().filter(|x| **x != i && self.mem(**x).grupo == self.mem(i).grupo).count() as i64).min(tr.companero.1); if k > 0 { out.push(format!("{k}{}", tr.companero.0)); } }
+        self.when(i, t, En::Ataque, stat, &mut out);
         out.join("+")
     }
     /// Estados que `i` mantiene sobre `t`.
@@ -188,6 +233,7 @@ impl Battle<'_> {
         if self.live[self.who(t)].pain && !tr.dolor.is_empty() { out.push(tr.dolor.clone()); }
         if stat == "Arcano" && !tr.contra_magia.is_empty() { out.push(tr.contra_magia.clone()); }
         if self.dist(i, t) >= 3 && !tr.lejos.is_empty() { out.push(tr.lejos.clone()); }
+        self.when(t, i, En::Defensa, stat, &mut out);
         out.join("+")
     }
 
@@ -200,17 +246,19 @@ impl Battle<'_> {
         let (mut m, mut v) = { let (n, f) = (a.dice_n(stat) as f64, a.faces(stat) as f64); (n * (f + 1.0) / 2.0 + if plain { 0.0 } else { a.fixed(stat) as f64 }, n * (f * f - 1.0) / 12.0) };
         let look = |x: &str| if x == "x" { let f = a.faces(stat) as f64; ((f + 1.0) / 2.0, (f * f - 1.0) / 12.0) } else { die_mv(a, x) };
         let mut add = |e: &str, sg: f64| if !e.is_empty() { let (x, y) = mv(e, &look); m += sg * x; v += y; };
-        add(extra, 1.0);
+        let bare = a.effects.iter().any(|e| e.desarma);
+        if !bare { add(extra, 1.0); }
         add(&self.moment(i, t, stat), 1.0);
         if !plain { add(&a.atk_extra, 1.0); add(a.dice.get(stat).map_or("", String::as_str), 1.0); }
         let mut more = 100;
-        for e in a.effects.iter().filter(|e| (e.con.is_empty() || e.con == stat) && (e.contra.is_empty() || e.contra == d.id)) { add(&e.ataque, 1.0); add(&e.menos_ataque, -1.0); more += e.dano_pct; }
+        for e in a.effects.iter().filter(|e| (e.con.is_empty() || e.con == stat) && (e.contra.is_empty() || e.contra == d.id) && (e.salvo.is_empty() || e.salvo != d.id)) { add(&e.ataque, 1.0); add(&e.menos_ataque, -1.0); more += e.dano_pct; }
         let open = open || open_ty || (d.armor > 0 && !(self.mem(i).rasgos.ciclope && a.stat("Fuerza") > d.stat("Constitución"))) || d.effects.iter().any(|e| e.vendido || e.sin_defensa);
         if !open {
-            let (n, f) = (d.dice_n("Constitución") as f64, d.faces("Constitución") as f64);
+            let with = self.shield_stat(t);
+            let (n, f) = (d.dice_n(with) as f64, d.faces(with) as f64);
             let look = |x: &str| die_mv(d, x);
-            let (mut dm, mut dv) = (n * (f + 1.0) / 2.0 * (100 - pierce) as f64 / 100.0 + if raw { 0.0 } else { d.fixed("Constitución") as f64 }, n * (f * f - 1.0) / 12.0);
-            for (e, sg) in [(d.def_extra.as_str(), 1.0), (self.guard(i, t, stat).as_str(), 1.0)].into_iter().chain(d.effects.iter().filter(|e| e.contra.is_empty() || e.contra == a.id).flat_map(|e| [(e.defensa.as_str(), 1.0), (e.menos_defensa.as_str(), -1.0)])) { if !e.is_empty() { let (x, y) = mv(e, &look); dm += sg * x; dv += y; } }
+            let (mut dm, mut dv) = (n * (f + 1.0) / 2.0 * (100 - pierce) as f64 / 100.0 + if raw { 0.0 } else { d.fixed(with) as f64 }, n * (f * f - 1.0) / 12.0);
+            for (e, sg) in [(d.def_extra.as_str(), 1.0), (self.guard(i, t, stat).as_str(), 1.0)].into_iter().chain(d.effects.iter().filter(|e| (e.contra.is_empty() || e.contra == a.id) && (e.salvo.is_empty() || e.salvo != a.id)).flat_map(|e| [(e.defensa.as_str(), 1.0), (e.menos_defensa.as_str(), -1.0)])) { if !e.is_empty() { let (x, y) = mv(e, &look); dm += sg * x; dv += y; } }
             let cut = (100 - d.effects.iter().map(|e| e.defensa_pct).max().unwrap_or(0)) as f64 / 100.0;
             m -= dm * cut; v += dv * cut * cut;
         }
@@ -220,12 +268,23 @@ impl Battle<'_> {
         let armor = if eye { 0 } else { d.armor };
         let k = more.max(0) as f64 / 100.0 * (100 - less) as f64 / 100.0 * 1.06 * if d.anomalous { anom as f64 } else { 1.0 };
         let (hit, e) = above(m, v);
-        let e = (e * k - if through { 0.0 } else { d.reduce as f64 * hit }).max(0.0);
+        let flat = if through { 0 } else { d.reduce + d.effects.iter().map(|e| e.reduce).sum::<i64>() + self.plus(t, i, En::Reduce, stat) };
+        let more = self.traits(t).ante_pct.get(kind).copied().unwrap_or(0);
+        let e = (e * k * (100 + more) as f64 / 100.0 - flat as f64 * hit).max(0.0);
         let life = (if armor > 0 { armor } else { d.hp }) as f64;
         let kill = if armor > 0 { 0.0 } else { above(m - life / k.max(0.01), v).0 };
         Est { e: if cap { e.min(life) + (e - life).max(0.0) * 0.05 } else { e }, hit, kill }
     }
-    fn reach(&self, i: usize, stat: &str) -> (i64, i64) { let (lo, hi) = STATS.iter().position(|x| *x == stat).map_or((0, 1), |k| self.k.reach[k]); (if stat == "Destreza" && self.mem(i).rasgos.cac { 0 } else { lo }, hi) }
+    /// Con qué se defiende: Constitución, salvo que pueda usar otra que tenga más alta.
+    fn shield_stat(&self, t: usize) -> &str {
+        let l = &self.traits(t).defiende_con;
+        if l.is_empty() { return "Constitución"; }
+        let f = self.f(t); let v = |s: &str| f.dice_n(s) * (f.faces(s) + 1) / 2 + f.fixed(s);
+        l.iter().map(String::as_str).chain(["Constitución"]).max_by_key(|s| v(s)).unwrap_or("Constitución")
+    }
+    fn reach(&self, i: usize, stat: &str) -> (i64, i64) { let (lo, hi) = STATS.iter().position(|x| *x == stat).map_or((0, 1), |k| self.k.reach[k]); (if stat == "Destreza" && self.mem(i).rasgos.cac { 0 } else { lo }, hi + self.mem(i).rasgos.alcance) }
+    /// Su ataque de sacrificio no tiene recarga ahora.
+    fn reckless(&self, i: usize) -> bool { let (t, f) = (&self.mem(i).rasgos, self.f(i)); t.sacrificio_libre || t.bajo_sacrificio && f.hp * 2 < f.hp_max }
     /// Metros hasta el objetivo si da un paso: 1 acerca, -1 aleja.
     fn after(&self, i: usize, t: usize, walk: i64) -> Option<i64> {
         if walk == 0 { return Some(self.dist(i, t)); }
@@ -239,8 +298,10 @@ impl Battle<'_> {
     fn targets(&self, i: usize, stat: &str, reach: Option<(i64, i64)>, area: bool, walk: i64) -> Vec<usize> {
         let (lo, hi) = reach.unwrap_or_else(|| self.reach(i, stat));
         let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.foes(i).into_iter().find(|j| self.f(*j).id == e.obliga && !self.hidden(*j)));
-        self.foes(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
-            .filter(|t| area || !self.hidden(*t)).filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect()
+        let mut l: Vec<usize> = self.foes(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
+            .filter(|t| area || !self.hidden(*t)).filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect();
+        if !area && forced.is_none() { self.prefer(i, &mut l); }
+        l
     }
     /// Cuánto daño esperado por turno hace cada combatiente. En combates grandes se repasa entero una vez por ronda
     /// y, entre medias, solo el que actúa: apenas cambia y es lo más caro de calcular.
@@ -264,7 +325,7 @@ impl Battle<'_> {
         (life(&b) / self.total(&a)).min(life(&a) / self.total(&b)).clamp(1.0, 12.0)
     }
     /// Cuánto vale un punto de vida propia frente a uno de daño: lo que se pega por cada punto que se recibe.
-    fn rate(&self, i: usize) -> f64 { (self.total(&self.allies(i)) / self.total(&self.foes(i))).clamp(0.7, 1.6) }
+    fn rate(&self, i: usize) -> f64 { (self.total(&self.allies(i)) / self.total(&self.foes(i))).clamp(0.7, 1.6) * self.care(i) }
     /// Daño que se espera que le llegue a cada uno del bando por ronda.
     fn press(&self, i: usize) -> f64 { self.total(&self.foes(i)) / self.allies(i).len().max(1) as f64 }
     /// Lo que vale una sobrearmadura. Al romperse absorbe el golpe entero, así que siempre para al menos uno.
@@ -274,8 +335,9 @@ impl Battle<'_> {
     }
     /// Lo que vale curar `x` a `t`, con lo que añaden los rasgos de quien cura y las auras de quien recibe.
     fn aid(&self, i: usize, t: usize, x: f64, left: f64) -> f64 {
-        let (f, tr) = (self.f(t), &self.mem(i).rasgos);
-        let mut x = x + f.effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| self.mean(i, &e.cura_mas)).sum::<f64>();
+        let (f, tr, want) = (self.f(t), &self.mem(i).rasgos, self.trato(i));
+        if want.cura_desde > 0 && f.hp * 100 > f.hp_max * want.cura_desde { return 0.0; }
+        let mut x = if want.estilo == "apoyo" { 1.4 } else { 1.0 } * x + f.effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| self.mean(i, &e.cura_mas)).sum::<f64>();
         if tr.cura_baja > 0 && f.hp * 2 < f.hp_max { x *= 1.0 + tr.cura_baja as f64 / 100.0; }
         x.min((f.hp_max - f.hp) as f64) * if f.hp * 3 < f.hp_max { 1.3 } else { 1.0 }
             + if tr.escudo_cura.is_empty() || t == i || f.armor > 0 { 0.0 } else { self.cover(i, t, self.mean(i, &tr.escudo_cura), left) }
@@ -288,6 +350,18 @@ impl Battle<'_> {
         e
     }
     fn worth(&self, t: usize, e: Est) -> f64 { e.e + e.kill * self.threat[t] * 1.5 }
+    /// Lo que pesa elegir a `t`: la prioridad que atrae, y dejar crecer a la presa marcada si hay otro a quien pegar.
+    fn taste(&self, i: usize, t: usize) -> f64 {
+        let top = self.traits(i).acecho.1;
+        let wait = self.live[self.who(i)].prey.filter(|p| top > 0 && p.0 == self.who(t) && p.1 < top && self.f(t).hp * 3 > self.f(t).hp_max && self.foes(i).iter().any(|x| *x != t && !self.hidden(*x)));
+        self.draw(i, t) * wait.map_or(1.0, |p| 1.0 - 0.12 * (top - p.1.max(0)) as f64)
+    }
+    /// Lo que cuesta o gusta dar un paso antes de pegar.
+    fn stroll(&self, i: usize, t: usize, w: i64, reach: (i64, i64)) -> f64 {
+        if w == 0 { return 0.0; }
+        let far = match self.trato(i).distancia.as_str() { "lejos" => true, "cerca" => false, _ => reach.0 > 0 };
+        if w < 0 && far && self.after(i, t, w).is_some_and(|d| d <= reach.1) { 0.4 } else { -0.3 }
+    }
 
     /// Lo que vale poner un estado, en daño equivalente. `mine`: es a favor de quien lo lleva.
     fn state_value(&self, i: usize, t: usize, e: &Effect, left: f64) -> f64 {
@@ -333,12 +407,13 @@ impl Battle<'_> {
 
     fn walks(&self, i: usize) -> Vec<i64> {
         let f = self.f(i);
+        if self.trato(i).distancia == "quieto" || f.effects.iter().any(|e| e.traba) { return vec![0]; }
         if f.used_minor || f.blocked(|e| e.sin_menor).is_some() { return vec![0]; }
         if f.blocked(|e| e.sin_alejar).is_some() { vec![0, 1] } else { vec![0, 1, -1] }
     }
     fn can(&self, i: usize, k: usize) -> bool {
         let (s, l) = (&self.mem(i).habilidades[k], &self.live[self.who(i)]);
-        !l.ready.contains_key(&k) && (s.coste_pct <= 0.0 || self.f(i).hp as f64 > self.f(i).hp_max as f64 * (s.coste_pct + 25.0) / 100.0)
+        !l.ready.contains_key(&k) && self.timely(i, s) && (s.coste_pct <= 0.0 || self.f(i).hp as f64 > self.f(i).hp_max as f64 * (s.coste_pct + 25.0) / 100.0)
     }
     fn beats(&self, i: usize, t: usize, stat: &str) -> bool { stat.is_empty() || self.f(i).stat(stat) > self.f(t).stat(stat) }
     fn best_strike(&self, i: usize) -> (String, String, String) {
@@ -385,15 +460,16 @@ impl Battle<'_> {
     fn judge(&self, i: usize, k: usize, left: f64) -> Option<Plan> {
         let s = &self.mem(i).habilidades[k];
         if s.pide_sigilo && !self.hidden(i) { return None; }
+        let prey_now = self.live[self.who(i)].prey.map(|p| p.0);
         let mut best: Option<Plan> = None;
         let team = self.allies(i);
         // Efectos que no dependen de acertar.
         let mut base = if s.otra { self.threat[i] } else { 0.0 };
         let rate = self.rate(i);
-        for e in &s.propio { base += self.state_value(i, i, e, left); }
         // Lo que solo vale contra el marcado se apunta al que más pega.
-        let prey = if s.marca { Some(self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]))?) } else { None };
+        let prey = if s.marca { Some(self.foes(i).into_iter().filter(|t| !s.otro_marcado || prey_now != Some(self.who(*t))).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]))?) } else { None };
         let share = prey.map_or(1.0, |t| self.threat[t] / self.total(&self.foes(i)));
+        for e in &s.propio { base += self.state_value(i, i, e, left) * if s.marca { 0.8 } else { 1.0 }; }
         if s.uno { base += self.chosen(i, s, left)?.1; }
         else {
             for e in &s.grupo { base += team.iter().map(|t| self.state_value(i, *t, e, left)).sum::<f64>() * share; }
@@ -406,6 +482,9 @@ impl Battle<'_> {
             if s.limpia || s.limpia_dano { base += team.iter().filter(|t| !s.solo || **t == i).map(|t| self.cleanse(i, *t, s, left)).sum::<f64>(); }
         }
         if s.oculta == "total" && !self.hidden(i) && !self.watched(i) && self.foes(i).iter().all(|t| self.beats(i, *t, &s.mayor)) { base += self.lurk(i, 13 + self.wit(i), left) * (1.0 + 0.7 * (left - 1.0).clamp(0.0, 2.0)); }
+        if s.prolonga > 0 { base += self.foes(i).iter().filter(|t| self.beats(i, **t, &s.mayor)).map(|t| self.f(*t).effects.iter().filter(|e| harmful(e) && e.turnos < 900 && e.nombre != "Descubierto").map(|e| { let mut e = e.clone(); e.nombre.push('·'); e.turnos = s.prolonga; self.state_value(i, *t, &e, left) }).sum::<f64>()).sum::<f64>(); }
+        if s.flechas > 0 { base += self.mean(i, "1dDestreza") * 0.45 * s.flechas as f64; if self.memo(i).arrows.0 > 0 { return None; } }
+        if s.trae { let far = |t: usize| { let (lo, hi) = self.reach(t, &self.best_strike(t).0); let ok = |p: i64| self.foes(t).iter().any(|e| { let d = (self.f(*e).pos - p).abs(); d >= lo && d <= hi }); !ok(self.f(t).pos) && ok(self.f(i).pos) }; base += team.iter().filter(|t| **t != i && self.dist(i, **t) <= 3 && far(**t)).map(|t| self.threat[*t] * 0.7).fold(0.0, f64::max); }
         if s.manda { base += self.helper(i).map_or(0.0, |x| x.1.value); }
         if s.enfria > 0 { base += self.cooling(i).map_or(0.0, |t| self.threat[t] * 0.15); }
         if s.revive_pct > 0 { base += self.fallen(i).iter().map(|t| self.f(*t).hp_max as f64 * (0.35 + s.revive_pct as f64 / 100.0)).fold(0.0, f64::max); }
@@ -415,6 +494,7 @@ impl Battle<'_> {
         if s.hueco == "regular" && !bard.is_empty() { let x = self.mean(i, bard); base += rate * team.iter().map(|t| self.aid(i, *t, x, left)).sum::<f64>(); }
         base -= s.coste_pct / 100.0 * self.f(i).hp_max as f64 * 0.6;
         let hits = s.golpes > 0;
+        if !hits && s.empuja > 0 { return self.foes(i).into_iter().filter(|t| self.dist(i, *t) <= 1 && (self.trato(i).distancia == "lejos" || self.f(i).hp * 2 < self.f(i).hp_max)).min_by_key(|t| self.dist(i, *t)).map(|t| Plan { what: Do::Skill(k), to: vec![t], walk: 0, value: 1.0 }); }
         if !hits && s.enemigos.is_empty() { return (base > 0.0).then_some(Plan { what: Do::Skill(k), to: prey.into_iter().collect(), walk: 0, value: base }); }
         let (stat, extra, kind) = self.swing(i, s);
         let n = s.objetivos.max(1) as usize;
@@ -424,14 +504,21 @@ impl Battle<'_> {
                 let mut p = 1.0;
                 if hits {
                     let extra = self.bloody(t, s, &extra);
-                    let e = self.est_as(i, t, &stat, &extra, s.sin_bonos, s.sin_defensa || self.sneaks(i, t) && !s.se_defiende, &kind, true);
+                    let mut e = self.est_as(i, t, &stat, &extra, s.sin_bonos, s.sin_defensa || self.sneaks(i, t) && !s.se_defiende, &kind, true);
+                    // Desde el sigilo solo el primer golpe salta la defensa, salvo que la habilidad entera salga de él.
+                    if s.golpes > 1 && !s.acecha && !s.sin_defensa && !s.se_defiende && self.sneaks(i, t) { let y = self.est_as(i, t, &stat, &extra, s.sin_bonos, false, &kind, true); let k = s.golpes as f64; e = Est { e: (e.e + y.e * (k - 1.0)) / k, hit: (e.hit + y.hit * (k - 1.0)) / k, kill: e.kill.max(y.kill) }; }
                     let pct = if s.pct > 0 { s.pct as f64 / 100.0 } else { 1.0 };
                     // Los golpes se suman, pero no más allá de la vida que queda.
-                    let k = if n > 1 && s.golpes > 1 { 1.0 } else { s.golpes as f64 };
+                    let k = if n > 1 { 1.0 } else { s.golpes as f64 };
                     let sum = (e.e * k * pct).min(self.f(t).hp as f64);
                     v += sum + (1.0 - (1.0 - e.kill).powf(k)).max(if e.e * k >= self.f(t).hp as f64 { 0.5 } else { 0.0 }) * self.threat[t] * 1.5;
                     if s.roba_pct > 0 { let miss = if s.roba_grupo { team.iter().map(|x| (self.f(*x).hp_max - self.f(*x).hp) as f64).fold(0.0, f64::max) } else { (self.f(i).hp_max - self.f(i).hp) as f64 }; v += (sum * s.roba_pct as f64 / 100.0).min(miss); }
-                    p = if s.todos { e.hit.powf(k) } else { 1.0 - (1.0 - e.hit).powf(k) };
+                    v *= self.taste(i, t);
+                    if !s.si_critico.is_empty() { v += self.mean(i, &s.si_critico) * 0.25 * e.hit * (k - 1.0); }
+                    if s.sangra_mas > 0 && self.f(t).effects.iter().any(|e| is_a(e, "sangrado")) { v += e.hit * s.sangra_mas as f64 * self.f(t).hp_max as f64 * 0.05; }
+                    if !s.por_impacto.is_empty() { v += e.hit * self.mean(i, &s.por_impacto) * 0.7; }
+                    v += self.stroll(i, t, w, s.alcance.unwrap_or_else(|| self.reach(i, &stat)));
+                    p = if s.solo_critico { 0.25 * e.hit } else if s.todos { e.hit.powf(k) } else { 1.0 - (1.0 - e.hit).powf(k) };
                 } else if !s.tira.is_empty() {
                     let (a, b) = (die_mv(self.f(i), &s.tira), die_mv(self.f(t), if s.contra.is_empty() { "Constitución" } else { &s.contra }));
                     p = above(a.0 - b.0, a.1 + b.1).0;
@@ -444,7 +531,7 @@ impl Battle<'_> {
             if each.is_empty() { continue; }
             let mut v = each.iter().map(|x| x.1).sum::<f64>() + base;
             if s.prepara > 0 { v /= (s.prepara + 1) as f64; if s.en_el_aire { v += self.total(&self.foes(i)) / team.len() as f64 * s.prepara as f64; } }
-            if v > 0.0 && best.as_ref().is_none_or(|b| v > b.value + if w != 0 { 0.5 } else { 0.0 }) { best = Some(Plan { what: Do::Skill(k), to: each.iter().map(|x| x.0).collect(), walk: w, value: v }); }
+            if v > 0.0 && best.as_ref().is_none_or(|b| v > b.value) { best = Some(Plan { what: Do::Skill(k), to: each.iter().map(|x| x.0).collect(), walk: w, value: v }); }
         }
         best
     }
@@ -452,7 +539,8 @@ impl Battle<'_> {
     fn strikes(&self, i: usize, only: Option<&str>) -> Vec<Plan> {
         let m = self.mem(i);
         let mut out = vec![];
-        let sacr = !self.f(i).cds.contains_key("sacrificio") || m.rasgos.sacrificio_libre;
+        let mut gamble = self.gambles(i);
+        if self.f(i).cds.contains_key("sacrificio") && !self.reckless(i) && self.cd(i, "sacrificio", 3) > 0 { gamble = 0; }
         let twice = |s: &str| if m.rasgos.doble == s { 2.0 } else { 1.0 };
         let heal = if m.rasgos.cura_golpe.is_empty() { 0.0 } else { let x = self.mean(i, &m.rasgos.cura_golpe); self.rate(i) * self.allies(i).iter().map(|t| self.aid(i, *t, x, 2.0)).fold(0.0, f64::max) };
         // Si salen todos los dados a 1 se pierde el turno siguiente: con dados pequeños pasa a menudo.
@@ -460,13 +548,13 @@ impl Battle<'_> {
         for (k, s) in m.ataques.iter().enumerate().filter(|(_, s)| only.is_none_or(|o| o == s.stat)) {
             for w in self.walks(i) { for t in self.targets(i, &s.stat, None, false, w) {
                 let e = self.est(i, t, &s.stat, &s.extra, false, false, &s.kind, true);
-                let v = self.worth(t, Est { e: (e.e * twice(&s.stat)).min(self.f(t).hp as f64), ..e }) * if s.kind == "Normal" || s.kind.is_empty() { 1.0 } else { 1.08 } - w.abs() as f64 * 0.3 + e.hit * heal - slip(&s.stat);
+                let v = self.worth(t, Est { e: (e.e * twice(&s.stat)).min(self.f(t).hp as f64), ..e }) * if s.kind == "Normal" || s.kind.is_empty() { 1.0 } else { 1.08 } * self.taste(i, t) + self.stroll(i, t, w, self.reach(i, &s.stat)) + e.hit * heal - slip(&s.stat);
                 out.push(Plan { what: Do::Hit(k), to: vec![t], walk: w, value: v });
-                if sacr && (!m.auto || m.rasgos.sacrificio_libre) {
+                if gamble > 0 && !self.sneaks(i, t) {
                     let x = self.est(i, t, &s.stat, &join(&s.extra, &m.rasgos.sacrificio_extra), false, true, &s.kind, true);
                     // A cambio, el próximo golpe que reciba salta su defensa.
                     let risk = self.foes(i).iter().filter(|j| **j != t || x.kill < 0.6).map(|j| { let (st, ex, ki) = self.best_strike(*j); self.est(*j, i, &st, &ex, false, true, &ki, true).e - self.est(*j, i, &st, &ex, false, false, &ki, true).e }).fold(0.0, f64::max);
-                    out.push(Plan { what: Do::Sacrifice(k), to: vec![t], walk: w, value: self.worth(t, x) - risk - w.abs() as f64 * 0.3 + x.hit * heal - slip(&s.stat) });
+                    out.push(Plan { what: Do::Sacrifice(k), to: vec![t], walk: w, value: self.worth(t, x) * self.taste(i, t) - risk * self.care(i) + self.stroll(i, t, w, self.reach(i, &s.stat)) + x.hit * heal - slip(&s.stat) + if gamble > 1 { 1000.0 } else { 0.0 } });
                 }
             } }
         }
@@ -481,11 +569,12 @@ impl Battle<'_> {
         out
     }
 
-    fn walk(&mut self, i: usize, w: i64) -> Res<()> { if w != 0 && self.c.step(i, w < 0, 1, self.r).is_ok() { self.c.fighters[i].used_minor = true; } Ok(()) }
+    fn walk(&mut self, i: usize, w: i64) -> Res<()> { if w != 0 { self.c.fighters[i].used_minor = true; let m = if w < 0 { self.stride(i) } else { 1 }; self.go(i, w < 0, m, false)?; } Ok(()) }
     fn put(&mut self, i: usize, t: usize, e: &Effect) {
         let mut e = e.clone();
         if e.obliga == "yo" { e.obliga = self.f(i).id.clone(); }
         if e.contra == "él" { e.contra = self.f(t).id.clone(); }
+        if e.contra == "yo" { e.contra = self.f(i).id.clone(); }
         // Lo que limita acciones atraviesa la sobrearmadura; el resto no.
         let bad = self.f(i).side != self.f(t).side;
         if bad && !self.mem(t).rasgos.inmune.is_empty() && harmful(&e) && (self.mem(t).rasgos.inmune.iter().any(|x| x == "todo") || (e.nombre == "Envenenado")) { return; }
@@ -494,24 +583,45 @@ impl Battle<'_> {
         if !self.f(t).active() { return; }
         if bad && !e.fuente && self.c.shrug(t) { return; }
         e = self.fit(t, &e);
+        if !self.season(i, t, &mut e) { return; }
+        if bad && !e.resiste.is_empty() {
+            let s = e.resiste.split('/').max_by_key(|s| self.f(t).stat(s)).unwrap_or("Fuerza").to_string();
+            e.resiste.clear();
+            if self.test(t, &s, 10) { let m = format!("{} evita «{}» con {s}.", self.f(t).name, e.nombre); self.c.say(m); return; }
+        }
+        if bad && harmful(&e) && self.mem(t).rasgos.espejo && !self.memo(t).mirrored {
+            self.note(t).mirrored = true;
+            let m = format!("{} devuelve «{}».", self.f(t).name, e.nombre); self.c.say(m);
+            let back = Effect { obliga: String::new(), contra: String::new(), de: String::new(), ..e };
+            if self.f(i).active() { self.put(t, i, &back); }
+            return;
+        }
+        if bad && e.sin_atacar { e.magico |= matches!(self.best_strike(i).0.as_str(), "Arcano" | "Carisma"); }
         e.de = self.f(i).id.clone();
         // Los estados bajan al acabar el turno de quien los lleva: lo puesto en el propio turno no lo gasta.
         let name = self.f(t).name.clone();
         if !bad && t == self.c.turn && e.usos == 0 && e.turnos < 900 { e.turnos += 1; }
         let f = &mut self.c.fighters[t];
         f.effects.retain(|x| x.nombre != e.nombre);
+        let hurt = bad && harmful(&e);
         if e.turnos < 900 { let n = e.nombre.clone(); f.effects.push(e); self.c.say(format!("{name}: {n}.")); } else { f.effects.push(e); }
+        if hurt { self.fire(t, Ev::Estado, Some(i)); }
     }
     fn heal(&mut self, i: usize, t: usize, x: i64) {
         if x <= 0 { return; }
         let aura: Vec<String> = self.f(t).effects.iter().filter(|e| !e.cura_mas.is_empty()).map(|e| e.cura_mas.clone()).collect();
         let mut x = x + aura.iter().map(|e| self.throw(i, e)).sum::<i64>();
         let tr = self.mem(i).rasgos.clone();
+        if !tr.cura_extra.is_empty() { x += self.throw(i, &tr.cura_extra); }
+        if !tr.cura_primera.is_empty() && !self.memo(i).cured { self.note(i).cured = true; x += self.throw(i, &tr.cura_primera); }
         if tr.cura_baja > 0 && self.f(t).hp * 2 < self.f(t).hp_max { x = round_half(x, 100 + tr.cura_baja); }
         let before = self.f(t).hp;
         self.c.heal(t, x, true, self.r);
         let w = self.who(i);
         self.out[w].healed += (self.f(t).hp - before).max(0);
+        self.mood(t);
+        if t != i && self.f(t).hp > before { self.fire(i, Ev::Curo, Some(t)); self.fire(t, Ev::MeCuran, Some(i)); }
+        if self.f(t).hp > before { for x in self.allies(t) { if x != t && self.dist(x, t) <= 2 { self.fire(x, Ev::CuranAliado, Some(t)); } } }
         if !tr.escudo_cura.is_empty() && t != i && self.f(t).active() && self.f(t).armor == 0 { let a = self.throw(i, &tr.escudo_cura); self.shield(t, a); }
         if !tr.cura_propia.is_empty() && t != i && self.f(i).active() && !self.live[w].sap {
             self.live[w].sap = true;
@@ -553,15 +663,31 @@ impl Battle<'_> {
         let extra0 = extra.to_string();
         let extra = join(extra, &self.moment(i, t, stat));
         let ready = |b: &Self, x: usize, what: &str| if b.f(x).used_defense || b.f(x).lose_turn { None } else { b.mem(x).habilidades.iter().enumerate().find(|(k, s)| s.hueco == "defensiva" && s.defensa == what && b.can(x, *k) && b.beats(x, i, &s.mayor)).map(|(k, _)| k) };
+        let mut open = open;
+        if !back && !open && a.mode.is_empty() && self.dist(i, t) == 0 && self.f(t).effects.iter().any(|e| e.sin_atacar || e.sin_regular) && self.trick(i, "abrelatas") && self.test(i, "Inteligencia", 15) { a.mode = "sigilo"; open = true; }
         let mut e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
         if !a.area && !back {
+            // El guerrero en guardia recibe todos los golpes contra los suyos.
+            if !self.f(t).effects.iter().any(|e| e.guarda) { if let Some(x) = self.allies(t).into_iter().find(|x| *x != t && *x != i && self.f(*x).effects.iter().any(|e| e.guarda)) {
+                let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); self.c.say(format!("{n} intercepta el golpe contra {m}.")); t = x; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
+            } }
+            if self.traits(t).aroma && self.dist(i, t) < 4 { let l: Vec<usize> = self.allies(t).into_iter().filter(|x| *x != t && *x != i).collect(); if !l.is_empty() && self.c.rng.die(4) == 4 {
+                let x = l[self.c.rng.die(l.len() as i64) as usize - 1]; let (n, m) = (self.f(t).name.clone(), self.f(x).name.clone()); self.c.say(format!("El aroma de {n} confunde a su rival: el golpe va a {m}.")); t = x; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
+            } }
             // Un aliado con una habilidad para cubrir recibe el golpe si así se pierde menos.
             if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != t && *x != i).find_map(|x| ready(self, x, "cubre").map(|k| (x, k))) {
                 let y = self.est(i, x, stat, &extra, a.plain, open, &kind, false);
                 if (y.e < e.e * 0.8 || e.kill > 0.4) && y.kill < 0.2 { self.spend(x, k); let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); self.c.fighters[x].used_defense = true; self.c.say(format!("{n} se interpone por {m}.")); t = x; e = y; }
             }
+            // Proteger a quien se tiene al lado, o recibir sin defensa el golpe que lo mataría.
+            if let Some((x, how)) = self.guardian(i, t, &e, |b, x, open| b.est(i, x, stat, &extra, a.plain, open, &kind, false), open) {
+                self.c.fighters[x].used_defense = true;
+                let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); let w = self.who(x);
+                if how { self.wait(x, "proteger", 3); *self.out[w].used.entry("Proteger".into()).or_default() += 1; if self.test(x, "Constitución", 11) { self.c.say(format!("{n} protege a {m}.")); t = x; self.c.fighters[x].used_defense = false; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false); a.reaction = "defiende"; } else { self.c.say(format!("{n} intenta proteger a {m} y no llega.")); } }
+                else { self.wait(x, "supremo", 3); *self.out[w].used.entry("Sacrificio Supremo".into()).or_default() += 1; self.c.say(format!("{n} se sacrifica por {m}.")); t = x; open = true; a.mode = "sacrificio"; e = self.est(i, t, stat, &extra, a.plain, true, &kind, false); }
+            }
             // El cantor desvía el golpe a otro del bando, que recibe la mitad.
-            if e.e >= self.f(t).hp as f64 * 0.2 { if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != i).find_map(|x| ready(self, x, "desvia").map(|k| (x, k))) {
+            if e.e >= self.f(t).hp as f64 * 0.2 { if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != i).find_map(|x| ready(self, x, "desvia").filter(|k| x == t || !self.mem(x).habilidades[*k].solo).map(|k| (x, k))) {
                 let to = if x != t { Some(x) } else { self.allies(t).into_iter().filter(|y| *y != t).max_by_key(|y| self.f(*y).hp + self.f(*y).armor) };
                 if let Some(y) = to.filter(|y| { let z = self.est(i, *y, stat, &extra, a.plain, open, &kind, false).e / 2.0; z < e.e * 0.8 && z < self.f(*y).hp as f64 * 0.7 }) {
                     self.spend(x, k); self.c.fighters[x].used_defense = true;
@@ -578,6 +704,18 @@ impl Battle<'_> {
                 return Ok(0);
             } }
             if self.f(t).effects.iter().any(|x| x.evita) { let n = self.f(t).name.clone(); self.c.fighters[t].effects.retain(|x| !x.evita); self.c.say(format!("{n} evita el ataque de {}.", self.f(i).name)); return Ok(0); }
+            // Cambiar de sitio con otro para que reciba el golpe en su lugar.
+            if e.e >= self.f(t).hp as f64 * 0.12 { if let Some(k) = ready(self, t, "sabotea") {
+                let to = self.foes(t).into_iter().filter(|x| *x != i).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]));
+                if let Some(x) = to {
+                    self.spend(t, k); self.c.fighters[t].used_defense = true;
+                    let mine = self.throw(t, &self.mem(t).habilidades[k].tira.clone()); let theirs = self.throw(i, &join(&format!("1d{stat}"), &extra));
+                    let (n, o) = (self.f(t).name.clone(), self.f(x).name.clone());
+                    if mine > theirs { self.c.say(format!("{n} cambia de sitio con {o}, que recibe el golpe.")); let (p, q) = (self.f(t).pos, self.f(x).pos); self.c.fighters[t].pos = q; self.c.fighters[x].pos = p; return self.hit(i, x, stat, &extra0, &kind, Attack { reaction: "defiende", ..a }, true); }
+                    self.c.say(format!("{n} intenta cambiar de sitio con {o} y no puede ({mine} contra {theirs})."));
+                    a.reaction = "defiende";
+                }
+            } }
         }
         let severe = e.e >= self.f(t).hp as f64 * 0.12 || self.mem(t).auto && e.e > 0.5;
         let dodge = if severe && !back && !a.area { ready(self, t, "evita") } else { None };
@@ -591,27 +729,61 @@ impl Battle<'_> {
             if s.golpes > 0 { self.swing_all(t, &s, &[i], true)?; }
             return Ok(0);
         }
-        let mirror = if severe && !back && !a.area { ready(self, t, "refleja") } else { None };
+        let mut mirror = if severe && !back && !a.area { ready(self, t, "refleja") } else { None };
+        // Aguantar el golpe entero para devolverlo con el del bando.
+        let soak = if severe && !back && !open && e.e < self.f(t).hp as f64 * 0.35 { ready(self, t, "amplifica") } else { None };
+        if let Some(k) = soak { let s = self.mem(t).habilidades[k].name.clone(); let n = self.f(t).name.clone(); self.spend(t, k); self.c.fighters[t].used_defense = true; self.c.say(format!("{n} usa {s}: recibe el golpe entero para devolverlo.")); a.mode = "sacrificio"; open = true; }
+        // Cargas que se gastan al defender.
+        if e.e >= self.f(t).hp as f64 * 0.03 && !back && !open && !a.area && self.memo(t).charges == 0 && self.f(t).hp * 5 > self.f(t).hp_max * 2 { if let Some(k) = ready(self, t, "castigo") {
+            self.spend(t, k); let w = self.who(t); self.live[w].ready.insert(k, 9000); self.note(t).charges = 3;
+            let x = (self.f(t).hp_max as f64 * self.mem(t).habilidades[k].coste_pct / 100.0).round() as i64; self.c.fighters[t].hp = (self.f(t).hp - x).max(1);
+            let m = format!("{} paga {x} de vida por tres cargas de castigo.", self.f(t).name); self.c.say(m);
+        } }
+        // Recién salido del sigilo, puede fiarlo todo a su cabeza.
+        if !back && !open && !a.area && self.memo(t).bare && self.knows(t, "a plena vista") {
+            let (int, con) = (self.mean(t, "1dInteligencia"), self.mean(t, "1dConstitución")); let p = self.chance(t, "Inteligencia", 15);
+            if p * (int - con) > (1.0 - p) * con && self.trick(t, "a plena vista") { if self.test(t, "Inteligencia", 15) { a.defend = Some("Inteligencia"); } else { a.mode = "sacrificio"; open = true; } }
+        }
+        let will = self.dodges(t);
         let mut reaction = "";
         let f = self.f(t);
-        if mirror.is_none() && !hid && !a.area && a.reaction != "ninguna" && a.reaction != "defiende" && !f.used_defense && !f.lose_turn && !f.cds.contains_key("esquivar") {
+        if will > 0 && soak.is_none() && self.memo(t).charges == 0 && mirror.is_none() && !hid && !a.area && a.reaction != "ninguna" && a.reaction != "defiende" && !f.used_defense && !f.lose_turn && !f.cds.contains_key("esquivar") {
             // Esquivar compensa si deja menos daño que defender.
             let raw = self.est(i, t, stat, &extra, a.plain, true, &kind, false).e;
             let md = f.stat("Destreza") / int(self.r, "/desafio/puntos_por_modificador", 10).max(1);
             let bands = self.r["combate"]["esquive"].as_array();
+            let md = md + self.traits(t).esquiva_mas + self.mean(t, &self.traits(t).esquiva_bono) as i64;
             let pct = (1..=20).map(|n| { let v = if n == 1 { 1 } else { (n + md).max(2) }; let p = bands.and_then(|x| x.iter().find(|b| v <= int(b, "/hasta", 99))).map_or(100, |b| int(b, "/dano_pct", 100)); if open && p > 0 && p < 100 { 100 } else { p } }).sum::<i64>() as f64 / 2000.0;
-            if raw * pct < e.e * 0.9 && e.e > 1.0 { reaction = "esquivar"; }
+            if will > 1 || raw * pct < e.e * 0.9 && e.e > 1.0 { reaction = "esquivar"; }
         }
-        let guard = self.guard(i, t, stat);
+        let mut guard = self.guard(i, t, stat);
+        let punish = reaction.is_empty() && !open && !back && self.memo(t).charges > 0;
+        if punish { let x = self.f(t).faces("Destreza"); guard = join(&guard, &format!("1d{x}")); self.note(t).charges -= 1; if self.memo(t).charges == 0 { let w = self.who(t); if let Some(k) = self.mem(t).habilidades.iter().position(|s| s.defensa == "castigo") { let cd = self.mem(t).habilidades[k].cd; self.live[w].ready.insert(k, cd + 1); } } }
+        let tt = self.traits(t);
+        if reaction.is_empty() && !open && !tt.salva.is_empty() && self.memo(t).saved == 0 && (e.kill > 0.25 || severe && self.f(t).hp * 2 < self.f(t).hp_max) { self.note(t).saved = 1; guard = join(&guard, &tt.salva); }
+        if a.defend.is_none() { let s = self.shield_stat(t); a.defend = STATS.into_iter().find(|x| *x == s); }
+        if reaction == "esquivar" { a.dodge = tt.esquiva_mas + self.throw(t, &tt.esquiva_bono); a.dodge_mode = tt.esquiva_ventaja; }
+        let ti = self.traits(i);
+        a.least = ti.minimo.max(self.plus(i, t, En::Suelo, stat)); a.least_def = tt.minimo_defensa.max(self.plus(t, i, En::SueloDefensa, stat));
+        a.again = ti.repite_pifia > self.memo(i).rerolls; a.again_def = tt.repite_defensa > 0 && self.memo(t).fired.get(&usize::MAX).is_none_or(|x| x.0 < tt.repite_defensa);
+        a.no_crit |= tt.frena_critico > self.memo(t).fired.get(&(usize::MAX - 1)).map_or(0, |x| x.0);
+        if a.mode == "sacrificio" && tt.medio_sacrificio && !back { a.pct = Some(a.pct.unwrap_or(100) / 2); }
+        // Factor Sorpresa: el primer golpe entre los dos no descubre a quien va por delante.
+        let shock = hid && !a.area && !self.live[self.who(i)].quiet && !self.memo(i).seen.contains(&self.who(t)) && !self.memo(t).seen.contains(&self.who(i)) && self.f(i).initiative > self.f(t).initiative && self.trick(i, "factor sorpresa");
+        let bare = self.f(i).effects.iter().any(|e| e.desarma);
+        let extra = if bare { self.moment(i, t, stat) } else { extra };
+        let flat = self.plus(t, i, En::Reduce, stat);
+        if flat != 0 { self.c.fighters[t].effects.push(Effect { nombre: "·".into(), turnos: 1, reduce: flat, ..Default::default() }); }
         if !guard.is_empty() { self.c.fighters[t].effects.push(Effect { nombre: "·".into(), turnos: 1, defensa: guard, ..Default::default() }); }
         // Quien ve el hueco salta escudos y reducciones; quien acechaba golpea con más facilidad en crítico.
         let eye = self.mem(i).rasgos.ciclope && self.f(i).stat("Fuerza") > self.f(t).stat("Constitución");
         let kept = self.f(t).armor;
         if eye { self.c.fighters[t].armor = 0; }
         let prey = self.live[self.who(i)].prey.filter(|p| self.mem(i).rasgos.acecho.1 > 0 && p.0 == self.who(t)).map_or(0, |p| p.1.max(0));
-        if eye || prey > 0 {
+        let sharp = self.plus(i, t, En::Critico, stat);
+        if eye || prey > 0 || sharp > 0 {
             let base = self.f(i).effects.iter().filter(|e| e.critico_pct > 0 && (e.con.is_empty() || e.con == stat)).map(|e| e.critico_pct).min().unwrap_or(75);
-            self.c.fighters[i].effects.push(Effect { nombre: "·".into(), turnos: 1, ignora_reduccion: eye, critico_pct: if prey > 0 { base - 5 * prey } else { 0 }, ..Default::default() });
+            self.c.fighters[i].effects.push(Effect { nombre: "·".into(), turnos: 1, ignora_reduccion: eye, critico_pct: if prey > 0 || sharp > 0 { base - 5 * prey - sharp } else { 0 }, ..Default::default() });
         }
         let had: Vec<String> = self.f(t).effects.iter().map(|e| e.nombre.clone()).collect();
         let (hp, arm) = (self.f(t).hp, self.f(t).armor);
@@ -623,23 +795,46 @@ impl Battle<'_> {
         for x in [i, t] { self.c.fighters[x].effects.retain(|e| e.nombre != "·"); }
         if eye { self.c.fighters[t].armor = kept; }
         let (me, wm) = (self.f(i).id.clone(), self.who(i));
-        for e in &mut self.c.fighters[t].effects { if e.de.is_empty() && !had.contains(&e.nombre) { e.de = me.clone(); } }
+        let last = self.c.last;
+        if last.reroll { self.note(i).rerolls += 1; }
+        if last.reroll_def { self.note(t).fired.entry(usize::MAX).or_default().0 += 1; }
+        if last.held { self.note(t).fired.entry(usize::MAX - 1).or_default().0 += 1; let m = format!("{} frena un golpe crítico.", self.f(t).name); self.c.say(m); }
+        // Los estados del tipo de daño también cambian según quién los pone y quién los recibe.
+        let physical = !matches!(stat, "Arcano" | "Carisma") && !matches!(kind.as_str(), "Tóxico" | "Psíquico" | "Corrupto" | "Debilitante");
+        let fresh: Vec<Effect> = self.f(t).effects.iter().filter(|e| e.de.is_empty() && !had.contains(&e.nombre)).cloned().collect();
+        for mut e in fresh {
+            let n = e.nombre.clone(); let keep = self.season(i, t, &mut e); e.magico = !physical;
+            let l = &mut self.c.fighters[t].effects;
+            if keep { if let Some(x) = l.iter_mut().find(|x| x.nombre == n) { *x = Effect { de: me.clone(), ..e }; } } else { l.retain(|x| x.nombre != n); let m = format!("{} no nota el estado «{n}».", self.f(t).name); self.c.say(m); }
+        }
         *self.out[wm].with.entry(stat.into()).or_default() += 1;
         self.live[wm].struck = true;
         self.live[wm].mark = Some(t_who);
-        if hid { *self.out[wm].used.entry("Ataque desde sigilo".into()).or_default() += 1; if !a.area { self.expose(i); } }
+        self.used_up(i, t, En::Ataque, stat);
+        if reaction.is_empty() && !open { self.used_up(t, i, En::Defensa, stat); self.note(t).defended = true; }
+        self.used_up(t, i, En::Reduce, stat);
+        { let m = self.note(i); m.attacked = true; if !m.seen.contains(&t_who) { m.seen.push(t_who); } if m.aimed == Some(t_who) { m.row += 1 } else { m.aimed = Some(t_who); m.row = 1; } if d > 0 { m.dodged = 0; m.missed = None } else { m.dodged += 1; m.missed = Some(t_who) } }
+        { let m = self.note(t); if m.by == Some(wm) { m.by_row += 1 } else { m.by = Some(wm); m.by_row = 1; } }
+        { let o = &mut self.out[wm]; o.tries += 1; o.lands += usize::from(d > 0); o.crits += usize::from(last.crit); o.top = o.top.max(d); }
+        if reaction == "esquivar" && d == 0 { self.out[t_who].dodges += 1; }
+        if hid { *self.out[wm].used.entry("Ataque desde sigilo".into()).or_default() += 1; if shock { let m = format!("{} golpea sin dejarse ver.", self.f(i).name); self.c.say(m); self.note(i).calm = true; } else if !a.area && !self.live[wm].hold && !(ti.sigue_oculto > 0 && last.nat >= ti.sigue_oculto) { self.expose(i); } }
         if let Some(p) = &mut self.live[wm].prey { if p.0 == t_who { p.1 = -1; } }
         self.live_mut(t).pain = false;
         if reaction == "" && !open { if let Some(x) = self.mem(t).rasgos.ante.get(&kind).copied().filter(|_| d > 0) {
             // Cuerpos que resisten o sufren más un tipo de daño.
             if x > 0 { self.c.damage(t, x, self.r); d += x; } else if arm == 0 && self.f(t).hp > 0 { let x = (-x).min(d); self.c.fighters[t].hp += x; d -= x; }
         } }
+        if d > 0 { if let Some(p) = self.traits(t).ante_pct.get(&kind).copied() {
+            let x = round_half(d, p.abs()); if p > 0 { self.c.damage(t, x, self.r); d += x; } else if arm == 0 && self.f(t).hp > 0 { self.c.fighters[t].hp += x; d -= x; }
+        } }
         let crit = self.c.log[from..].iter().any(|l| l.contains(". Crítico"));
         let (wi, wt) = (self.who(i), self.who(t));
         let real = if arm > 0 { (arm - self.f(t).armor).max(0) } else { (hp - self.f(t).hp).max(0) };
-        self.out[wi].dealt += real; self.out[wt].taken += real;
-        if real > 0 { self.spring(t, real); }
-        if let Some(k) = mirror { self.spend(t, k); self.c.fighters[t].used_defense = true; if d == 0 { let n = self.f(t).name.clone(); self.c.say(format!("{n} devuelve el ataque.")); let x = self.c.fighters[t].clone(); let copy = self.f(i).clone();
+        self.out[wi].dealt += real; self.out[wt].taken += real; self.note(t).hurt += real;
+        if real > 0 { let n = if back || self.cause.is_empty() { "Respuestas".to_string() } else { self.cause.clone() }; *self.out[wi].by.entry(n).or_default() += real; self.spring(t, real); }
+        if soak.is_some() && d > 0 && self.f(t).active() { for x in self.allies(t) { if self.dist(x, t) <= 2 { self.put(t, x, &Effect { nombre: "Amplificado".into(), turnos: 1, ataque: d.to_string(), usos: 1, ..Default::default() }); } } }
+        if punish && d == 0 || self.traits(t).devuelve && reaction == "esquivar" && last.dodge == 20 && self.dist(i, t) >= 2 { mirror = Some(usize::MAX); }
+        if let Some(k) = mirror { if k != usize::MAX { self.spend(t, k); self.c.fighters[t].used_defense = true; } if d == 0 && self.f(t).active() && self.f(i).active() { let n = self.f(t).name.clone(); self.c.say(format!("{n} devuelve el ataque.")); let x = self.c.fighters[t].clone(); let copy = self.f(i).clone();
             // Se defiende de su propio ataque: se tira con los dados del agresor.
             let y = &mut self.c.fighters[t]; y.stats.insert(stat.into(), copy.faces(stat)); y.count.insert(stat.into(), copy.dice_n(stat)); y.bonus.insert(stat.into(), copy.fixed(stat));
             self.hit(t, i, stat, "", &kind, Attack::default(), true)?;
@@ -661,6 +856,7 @@ impl Battle<'_> {
                 if crit && tt.contraataca { for x in self.foes(t).into_iter().take(2) { self.hit(t, x, "Arcano", "", "Carnífice", Attack { area: true, ..Default::default() }, true)?; } }
             }
         } else if self.mem(t).rasgos.racha_fallo.1 > 0 { *self.live[wt].streak.entry((wi, MISS)).or_default() += 1; }
+        self.after_hit(i, t, d, crit, reaction, open, back, a.area)?;
         if !back && self.f(t).active() && self.f(i).active() {
             if let Some(k) = ready(self, t, "contraataca").or(if d == 0 { ready(self, t, "castiga") } else { None }) {
                 self.spend(t, k); self.c.fighters[t].used_defense = true;
@@ -670,6 +866,36 @@ impl Battle<'_> {
             }
         }
         Ok(d)
+    }
+    /// Quién puede recibir el golpe por `t`: verdadero si lo protege y se defiende, falso si se sacrifica sin defenderse.
+    fn guardian(&self, i: usize, t: usize, e: &Est, est: impl Fn(&Self, usize, bool) -> Est, open: bool) -> Option<(usize, bool)> {
+        let free = |x: &usize| *x != t && *x != i && !self.mem(*x).bestia && !self.f(*x).used_defense && !self.f(*x).lose_turn && self.trato(*x).protege != "nunca";
+        for x in self.allies(t).into_iter().filter(free) {
+            let always = self.trato(x).protege == "siempre";
+            if self.traits(x).protector && self.dist(x, t) == 0 && !self.f(x).cds.contains_key("proteger") { let y = est(self, x, open); if y.kill < 0.2 && (always || y.e < e.e * 0.85 || e.kill > 0.4) { return Some((x, true)); } }
+            if !self.f(x).cds.contains_key("supremo") && (e.kill > 0.5 || always && e.e > self.f(t).hp as f64 * 0.25) { let y = est(self, x, true); if y.kill < 0.1 && y.e < self.f(x).hp as f64 * 0.5 { return Some((x, false)); } }
+        }
+        None
+    }
+    /// Lo que provoca un golpe en quienes lo dan, lo reciben o lo ven.
+    #[allow(clippy::too_many_arguments)]
+    fn after_hit(&mut self, i: usize, t: usize, d: i64, crit: bool, reaction: &str, open: bool, back: bool, area: bool) -> Res<()> {
+        let (last, up) = (self.c.last, self.f(t).active());
+        if d > 0 {
+            if up { self.fire(t, if crit { Ev::ReciboCritico } else { Ev::Recibo }, Some(i)); if crit { self.fire(t, Ev::Recibo, Some(i)); } self.fire(t, Ev::VidaBaja, Some(i)); self.mood(t); }
+            self.fire(i, Ev::Impacto, Some(t));
+            if crit { self.fire(i, Ev::Critico, Some(t)); }
+            if !up { self.fire(i, Ev::Derroto, Some(t)); }
+        } else {
+            self.fire(i, Ev::Fallo, Some(t));
+            if last.fumble { self.fire(i, Ev::Pifia, Some(t)); self.fire(t, Ev::PifiaRival, Some(i)); }
+            if reaction == "esquivar" { self.fire(t, Ev::Esquivo, Some(i)); } else if !open { self.fire(t, Ev::Aguanto, Some(i)); }
+        }
+        if reaction.is_empty() && !open && up { self.fire(t, Ev::Defiendo, Some(i)); if last.perfect { self.fire(t, Ev::DefiendoCritico, Some(i)); } }
+        if back { return Ok(()); }
+        if area && d == 0 && reaction.is_empty() && !open && up && !self.hidden(t) && !self.watched(t) && self.trick(t, "entre el polvo") && self.test(t, "Inteligencia", 10) { let roll = self.c.rng.die(20) + self.wit(t); self.hide(t, roll, 2, false); }
+        if !area && self.f(i).active() { for x in self.allies(t) { if x != t && self.hidden(x) && self.dist(x, i) <= 1 && self.dist(x, t) <= 1 && self.f(i).active() && self.trick(x, "rapina letal") { self.strike_back(x, i)?; } } }
+        Ok(())
     }
     fn live_mut(&mut self, i: usize) -> &mut Live { let w = self.who(i); &mut self.live[w] }
     /// Alguien llega a 0: puede que un rasgo o una habilidad lo mantenga con 1 de vida.
@@ -684,15 +910,21 @@ impl Battle<'_> {
             return;
         }
         let keep = if self.live[w].stand.is_some() { true }
+            else if self.m[w].rasgos.fenix && !self.memos[w].fenix { self.memos[w].fenix = true; true }
             else if self.m[w].rasgos.resiste > 0 && !self.live[w].stood { self.live[w].stood = true; self.live[w].stand = Some(self.m[w].rasgos.resiste); true }
             else if let Some(k) = self.m[w].habilidades.iter().enumerate().find(|(k, s)| s.defensa == "aguanta" && !self.live[w].ready.contains_key(k)).map(|(k, _)| k) { self.spend(t, k); true }
             else { false };
-        if keep { let f = &mut self.c.fighters[t]; f.downed = None; f.hp = 1; let n = f.name.clone(); self.c.say(format!("{n} resiste con 1 de vida.")); }
+        if keep { let f = &mut self.c.fighters[t]; f.downed = None; f.hp = 1; let n = f.name.clone(); self.c.say(format!("{n} resiste con 1 de vida.")); return; }
+        if self.memos[w].fallen { return; }
+        self.memos[w].fallen = true;
+        self.fire(t, Ev::Caigo, None);
+        for x in self.allies(t) { self.note(x).lost += 1; self.fire(x, Ev::CaeAliado, Some(t)); }
     }
     fn spend(&mut self, i: usize, k: usize) {
         let s = &self.mem(i).habilidades[k];
-        let (n, cd) = (s.name.clone(), if s.una { i64::MAX / 2 } else { s.cd });
         let w = self.who(i);
+        let gone = *self.out[w].used.get(&s.name).unwrap_or(&0) as i64 + 1;
+        let (n, cd) = (s.name.clone(), if s.una || s.usos > 0 && gone >= s.usos { i64::MAX / 2 } else { s.cd });
         // Como el resto de recargas: el turno en que se usa no cuenta.
         if cd > 0 { self.live[w].ready.insert(k, cd + 1); }
         *self.out[w].used.entry(n).or_default() += 1;
@@ -703,18 +935,25 @@ impl Battle<'_> {
         if s.tipos.len() > 1 { kind = s.tipos[self.c.rng.die(s.tipos.len() as i64) as usize - 1].clone(); }
         let area = s.objetivos > 1;
         let per = if area { 1 } else { s.golpes };
-        let mut dealt = 0;
+        let (mut dealt, mut most) = (0, 0);
         for (x, &t) in to.iter().enumerate() {
             let pct = if x > 0 && s.segundo_pct > 0 { s.segundo_pct } else { s.pct };
-            let mut landed = 0;
+            let (mut landed, mut sharp) = (0, false);
             let extra = self.bloody(t, s, &extra);
-            for _ in 0..per { let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else if s.se_defiende { "defendido" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; if d > 0 { landed += 1; dealt += d; } }
-            if landed > 0 && (!s.todos || landed == per) {
+            let w = self.who(i);
+            // Si la habilidad entera sale del sigilo, no se descubre hasta el último golpe.
+            self.live[w].hold = s.acecha && per > 1;
+            for _ in 0..per { let extra = if sharp { join(&extra, &s.si_critico) } else { extra.clone() }; let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else if s.se_defiende { "defendido" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; sharp |= self.c.last.crit; if d > 0 { landed += 1; dealt += d; } }
+            self.live[w].hold = false;
+            if landed > 0 { most += 1; }
+            if landed > 0 && s.sangra_mas > 0 { let mut any = false; for e in &mut self.c.fighters[t].effects { if is_a(e, "sangrado") && e.turnos < 900 { e.turnos += s.sangra_mas; any = true; } } if any { let m = format!("{} sangrará {} turnos más.", self.f(t).name, s.sangra_mas); self.c.say(m); } }
+            if landed > 0 && (!s.todos || landed == per) && (!s.solo_critico || sharp) {
                 for e in &s.al_impactar { self.put(i, t, e); }
-                if s.empuja > 0 && self.f(t).active() { let dir = (self.f(t).pos - self.f(i).pos).signum(); let dir = if dir == 0 { if self.f(i).side == "A" { 1 } else { -1 } } else { dir }; let lim = int(self.r, "/combate/limite_metros", 5); self.c.fighters[t].pos = (self.f(t).pos + dir * s.empuja).clamp(-lim, lim); }
+                if s.empuja > 0 && self.f(t).active() { self.shove(i, t, s.empuja); }
             }
         }
         if !back { self.expose(i); }
+        if most > 0 && !s.por_impacto.is_empty() && self.f(i).active() { self.put(i, i, &Effect { nombre: s.name.clone(), turnos: 2, ataque: times(most, &s.por_impacto), usos: 1, ..Default::default() }); }
         if s.roba_pct > 0 && dealt > 0 && self.f(i).active() { let t = if s.roba_grupo { self.allies(i).into_iter().min_by_key(|x| self.f(*x).hp * 100 / self.f(*x).hp_max).unwrap_or(i) } else { i }; self.heal(i, t, round_half(dealt, s.roba_pct)); }
         Ok(())
     }
@@ -732,7 +971,16 @@ impl Battle<'_> {
                 return Ok(());
             }
         }
-        for e in &s.propio { self.put(i, i, e); }
+        let was = std::mem::replace(&mut self.cause, s.name.clone());
+        // Un consumible a la vista de un ladrón puede cambiar de manos.
+        if s.consumible { if let Some(t) = self.foes(i).into_iter().find(|t| self.dist(i, *t) <= 1 && self.knows(*t, "expropiacion")) { self.trick(t, "expropiacion"); if self.test(t, "Inteligencia", 15) { let m = format!("{} le quita {} de las manos.", self.f(t).name, s.name); self.c.say(m); self.effects_of(t, &s); self.cause = was; return Ok(()); } } }
+        for e in &s.propio { let mut e = e.clone(); if s.marca { if let Some(x) = to.first() { e.contra = self.f(*x).id.clone(); } } self.put(i, i, &e); }
+        if s.marca { if let Some(x) = to.first() { let w = self.who(*x); self.note(i).mark = Some(w); } }
+        if s.quieto { self.c.fighters[i].effects.push(Effect { nombre: "Concentrado".into(), turnos: 1 + i64::from(i == self.c.turn), sin_defensa: true, ..Default::default() }); }
+        if s.prolonga > 0 { for t in self.foes(i) { if self.beats(i, t, &s.mayor) { for e in &mut self.c.fighters[t].effects { if harmful(e) && e.turnos < 900 { e.turnos += s.prolonga; } } } } }
+        if s.flechas > 0 { let x = self.f(i).faces("Destreza") as usize; self.note(i).arrows = (s.flechas, 3, x); let w = self.who(i); self.live[w].ready.insert(k, 9000); }
+        if s.trae { let ideal = |b: &Self, t: usize, p: i64| { let (lo, hi) = b.reach(t, &b.best_strike(t).0); b.foes(t).iter().any(|e| { let d = (b.f(*e).pos - p).abs(); d >= lo && d <= hi }) }; let p = self.f(i).pos;
+            if let Some(t) = self.allies(i).into_iter().filter(|t| *t != i && self.dist(i, *t) <= 3 && !ideal(self, *t, self.f(*t).pos) && ideal(self, *t, p)).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { self.c.fighters[t].pos = p; let m = format!("{} acude junto a {n}.", self.f(t).name); self.c.say(m); self.c.fighters[t].effects.push(Effect { nombre: "En marcha".into(), turnos: 1, sin_menor: true, ..Default::default() }); } }
         if s.otra { self.live_mut(i).again = true; }
         let left = self.left(i);
         let one = if s.uno { self.chosen(i, &s, left).map(|x| x.0) } else { None };
@@ -747,7 +995,7 @@ impl Battle<'_> {
             if !s.azar_pct.is_empty() { x = round_half(x, s.azar_pct[self.c.rng.die(s.azar_pct.len() as i64) as usize - 1]); }
             for t in l { self.heal(i, t, x); }
         }
-        if !s.escudo.is_empty() { let x = self.throw(i, &s.escudo); for t in if s.escudo_grupo { self.allies(i) } else if s.uno { team.clone() } else { vec![i] } { self.shield(t, x); } }
+        if !s.escudo.is_empty() { let x = self.throw(i, &s.escudo); for t in if s.escudo_grupo { self.allies(i) } else if s.uno { team.clone() } else { vec![i] } { self.shield(t, x); } if s.al_romper { let w = self.who(i); self.live[w].ready.insert(k, 9000); } }
         if s.revive_pct > 0 { if let Some(t) = self.fallen(i).into_iter().max_by_key(|t| self.f(*t).hp_max) { let w = self.who(i); let f = &mut self.c.fighters[t]; f.downed = None; f.hp = (f.hp_max * s.revive_pct / 100).max(1); self.out[w].healed += f.hp; let m = format!("{} se levanta con {} de vida.", f.name, f.hp); self.c.say(m); } }
         if s.vida_pct > 0 { let f = &mut self.c.fighters[i]; let x = f.hp_max * s.vida_pct / 100; f.hp_max += x; f.hp += x; }
         if s.enfria > 0 { if let Some(t) = self.cooling(i) { let w = self.who(t); if let Some(v) = self.live[w].ready.values_mut().filter(|v| **v < 900).max() { *v -= s.enfria; } } }
@@ -755,13 +1003,23 @@ impl Battle<'_> {
         if s.manda { if let Some((t, p)) = self.helper(i) { let n = self.f(t).name.clone(); self.c.say(format!("{n} ataca fuera de su turno.")); let was = self.f(t).used_regular; self.blow(t, &p)?; self.c.fighters[t].used_regular = was; } }
         if s.oculta == "total" { let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, 4, true); }
         if s.golpes > 0 { let w = self.who(i); self.live[w].quiet = s.no_rompe; self.swing_all(i, &s, to, false)?; self.live[w].quiet = false; }
+        if s.golpes == 0 && s.empuja > 0 { for &t in to { if self.f(t).active() { self.shove(i, t, s.empuja); } } }
         if !s.enemigos.is_empty() { for &t in to {
             if !s.tira.is_empty() { let (a, b) = (self.throw(i, &format!("1d{}", s.tira)), self.throw(t, &format!("1d{}", if s.contra.is_empty() { "Constitución" } else { &s.contra }))); if a <= b { let x = self.f(t).name.clone(); self.c.say(format!("{x} lo resiste ({a} contra {b}).")); continue; } }
             for e in &s.enemigos { self.put(i, t, e); }
         } }
         let bard = self.mem(i).rasgos.cura_habilidad.clone();
         if !bard.is_empty() && s.hueco == "regular" { for t in self.allies(i) { let x = self.throw(i, &bard); self.heal(i, t, x); } }
+        let song = self.traits(i).recita.clone();
+        if !song.is_empty() && s.clase == "requiem" { for t in self.allies(i) { if t != i { self.put(i, t, &Effect { nombre: "Melodía Inspiradora".into(), turnos: 1, ataque: song.clone(), defensa: song.clone(), ..Default::default() }); } } }
+        self.cause = was;
         Ok(())
+    }
+    /// Lo que un consumible hace a quien se lo queda.
+    fn effects_of(&mut self, i: usize, s: &Skill) {
+        for e in s.propio.iter().chain(&s.grupo) { self.put(i, i, e); }
+        if !s.cura.is_empty() { let x = self.throw(i, &s.cura); self.heal(i, i, x); }
+        if !s.escudo.is_empty() { let x = self.throw(i, &s.escudo); self.shield(i, x); }
     }
 
     /// Un ataque básico o de sacrificio.
@@ -772,6 +1030,7 @@ impl Battle<'_> {
         let sac = matches!(p.what, Do::Sacrifice(_));
         let extra = if sac { join(&s.extra, &m.rasgos.sacrificio_extra) } else { s.extra.clone() };
         self.c.fighters[i].used_regular = true;
+        self.cause = if sac { "Ataque de sacrificio".into() } else if s.name.is_empty() { s.stat.clone() } else { s.name.clone() };
         let near = self.dist(i, t) <= 1;
         let wide = self.f(i).effects.iter().any(|e| e.area && (e.con.is_empty() || e.con == s.stat));
         for x in 0..if m.rasgos.doble == s.stat && near { 2 } else { 1 } {
@@ -789,7 +1048,7 @@ impl Battle<'_> {
         for t in more.collect::<Vec<_>>() { self.hit(i, t, &s.stat, &extra, &s.kind, Attack { area: wide, ..Default::default() }, false)?; }
         self.expose(i);
         if sac {
-            if !m.rasgos.sacrificio_libre { self.c.fighters[i].cds.insert("sacrificio".into(), int(self.r, "/combate/cd/sacrificio", 3) + 1); }
+            if !self.reckless(i) { self.wait(i, "sacrificio", 3); }
             *self.out[w].used.entry("Ataque de sacrificio".into()).or_default() += 1;
             if self.f(i).active() { self.c.fighters[i].effects.push(Effect { nombre: "Descubierto".into(), turnos: 2, vendido: true, ..Default::default() }); }
         }
@@ -808,7 +1067,7 @@ impl Battle<'_> {
     /// Dificultad con la que puede esconderse ahora mismo, si puede.
     fn cloak(&self, i: usize) -> Option<i64> {
         let s = &self.mem(i).rasgos.sigilo;
-        if !s.entra || self.hidden(i) || self.f(i).cds.contains_key("sigilo") || self.live[self.who(i)].charge.is_some() || self.watched(i) { return None; }
+        if !s.entra || self.trato(i).sigilo == "nunca" || self.hidden(i) || self.f(i).cds.contains_key("sigilo") || self.live[self.who(i)].charge.is_some() || self.watched(i) { return None; }
         if s.dif > 0 { Some(s.dif) } else if self.k.hide > 0 { Some(self.k.hide) } else if s.siempre { Some(10) } else { None }
     }
     /// Probabilidad de esconderse.
@@ -843,25 +1102,28 @@ impl Battle<'_> {
     }
     /// La acción de esconderse: un desafío de Inteligencia.
     fn sneak(&mut self, i: usize, dc: i64) {
+        if let Some(k) = self.f(i).effects.iter().position(|e| e.traba) { self.c.fighters[i].effects.remove(k); let n = self.f(i).name.clone(); self.c.say(format!("{n} intenta esconderse, pero lo tenían previsto y no puede.")); return; }
         let s = self.mem(i).rasgos.sigilo.clone();
-        let (w, more, st, n) = (self.who(i), s.mas + self.throw(i, &s.bono), self.f(i).stat("Inteligencia"), self.f(i).name.clone());
+        let (w, more, st, n) = (self.who(i), s.mas + self.knack(i) + self.throw(i, &s.bono), self.f(i).stat("Inteligencia"), self.f(i).name.clone());
         let c = challenge(st, dc - more, s.ventaja.signum(), self.r, &mut self.c.rng);
         let roll = int(&c, "/total", 0) + more;
         *self.out[w].used.entry("Entrar en Sigilo".into()).or_default() += 1;
         if c["success"] == true { self.c.say(format!("{n} busca dónde esconderse: {roll} contra {dc}.")); self.hide(i, roll, 0, false); }
         else { self.c.say(format!("{n} no logra esconderse: {roll} contra {dc}.")); self.c.fighters[i].cds.insert("sigilo".into(), 3); }
+        self.cause = String::new();
         if s.recarga > 0 { self.c.fighters[i].cds.insert("sigilo".into(), s.recarga + 1); }
     }
     /// Ha atacado: sale del sigilo, salvo que lo suyo aguante.
     fn expose(&mut self, i: usize) {
         let w = self.who(i);
-        let quiet = self.live[w].quiet;
+        let quiet = self.live[w].quiet || std::mem::take(&mut self.memos[w].calm);
         let Some(h) = &mut self.live[w].hid else { return };
         if h.firm { h.loud = true; } else if !quiet { self.reveal(i); }
     }
     fn reveal(&mut self, t: usize) {
         let w = self.who(t);
         if self.live[w].hid.take().is_none() { return; }
+        self.memos[w].bare = true;
         // Tres turnos de espera desde que sale; en su propio turno, el actual no cuenta.
         let cd = (3 + self.mem(t).rasgos.sigilo.espera).max(1) + i64::from(t == self.c.turn);
         let x = self.c.fighters[t].cds.entry("sigilo".into()).or_insert(0); *x = (*x).max(cd);
@@ -904,6 +1166,7 @@ impl Battle<'_> {
         let s = self.mem(i).rasgos.sigilo.clone();
         if self.live[w].charge.is_some() || self.foes(i).is_empty() || self.watched(i) { return; }
         let minor = !self.f(i).used_minor && self.f(i).blocked(|e| e.sin_menor).is_none();
+        if self.trato(i).sigilo == "nunca" { return; }
         if s.entra && s.gratis > 0 && self.live[w].hides >= s.gratis { self.live[w].hides = -1; let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, 0, false); return; }
         if !minor { return; }
         let prey = self.live[w].mark.filter(|_| self.live[w].struck).and_then(|p| (0..self.c.fighters.len()).find(|x| self.who(*x) == p));
@@ -915,25 +1178,87 @@ impl Battle<'_> {
 
     /// Al acabar su turno: descanso de quien no atacó, presa a la que acecha y sigilo.
     fn rest(&mut self, i: usize) {
+        self.salt(i);
         self.vanish(i);
         let (w, tr) = (self.who(i), self.mem(i).rasgos.clone());
+        { let m = &mut self.memos[w]; if m.moved == 0 { m.still += 1 } else { m.still = 0 } }
+        // Las flechas que nadie provocó caen sobre un rival al tercer turno.
+        let (n, left, die) = self.memos[w].arrows;
+        if die > 0 && (n == 0 || left <= 0) {
+            if n > 0 { if let Some(t) = self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { for _ in 0..n { if self.f(t).active() { let (a, d) = (self.c.rng.die(die as i64), { let x = self.f(t).faces("Constitución"); self.c.rng.die(x) }); if a > d { self.wound(i, t, a - d, "flecha suspendida"); self.put(i, t, &STUNNED); } } } } }
+            self.memos[w].arrows = (0, 0, 0);
+            if let Some(k) = self.m[w].habilidades.iter().position(|s| s.flechas > 0) { self.live[w].ready.insert(k, self.m[w].habilidades[k].cd + 1); }
+        } else if die > 0 { self.memos[w].arrows.1 -= 1; }
+        if self.f(i).armor == 0 { if let Some(k) = self.m[w].habilidades.iter().position(|s| s.al_romper) { if self.live[w].ready.get(&k).is_some_and(|v| *v > 900) { self.live[w].ready.insert(k, self.m[w].habilidades[k].cd + 1); } } }
         if tr.descanso > 0 && !self.live[w].struck { self.heal(i, i, tr.descanso); }
         if tr.acecho.1 > 0 {
             let alive = |b: &Self, p: usize| b.foes(i).iter().any(|t| b.who(*t) == p);
             match self.live[w].prey {
                 Some((p, n)) if alive(self, p) => self.live[w].prey = Some((p, (n + 1).min(tr.acecho.1))),
-                _ => self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])).map(|t| (self.who(t), 0)),
+                _ => self.mark_prey(i, 0),
             }
         }
+    }
+
+    /// Elige a la presa a la que acechar: la que más pesa y aguanta lo bastante para que merezca la pena.
+    fn mark_prey(&mut self, i: usize, from: i64) {
+        let w = self.who(i);
+        self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| (self.threat[*a] * self.f(*a).hp as f64).total_cmp(&(self.threat[*b] * self.f(*b).hp as f64))).map(|t| (self.who(t), from));
+        if from > 0 { if let Some((p, _)) = self.live[w].prey { if let Some(t) = (0..self.c.fighters.len()).find(|x| self.who(*x) == p) { let m = format!("{} marca a {} antes de empezar.", self.f(i).name, self.f(t).name); self.c.say(m); } } }
+    }
+    /// Turno 0: lo que se activa antes de empezar, sin gastar ninguna acción.
+    fn prelude(&mut self) -> Res<()> {
+        self.weigh();
+        for i in 0..self.c.fighters.len() {
+            if self.traits(i).acecho.1 > 0 { self.mark_prey(i, 1); }
+            for k in 0..self.mem(i).habilidades.len() {
+                if !self.mem(i).habilidades[k].inicio { continue; }
+                let left = self.left(i);
+                if let Some(p) = self.judge(i, k, left) {
+                    let (n, s) = (self.f(i).name.clone(), self.mem(i).habilidades[k].name.clone());
+                    self.c.say(format!("{n} empieza con {s} activa."));
+                    self.spend(i, k); self.cast(i, k, &p.to, true)?;
+                    let w = self.who(i); if !self.m[w].habilidades[k].una { self.live[w].ready.remove(&k); }
+                }
+            }
+            self.fire(i, Ev::Inicio, None);
+        }
+        self.cause = String::new();
+        Ok(())
+    }
+    /// Lo mejor que puede hacer ahora con su acción regular.
+    fn prospect(&self, i: usize, only: Option<&str>) -> f64 {
+        let left = self.left(i); let m = self.mem(i);
+        if self.f(i).blocked(|e| e.sin_atacar || e.sin_regular).is_some() { return 0.0; }
+        self.strikes(i, only).into_iter().map(|p| p.value).chain((0..m.habilidades.len()).filter(|k| m.habilidades[*k].hueco == "regular" && m.habilidades[*k].golpes > 0 && self.can(i, *k)).filter_map(|k| self.judge(i, k, left)).map(|p| p.value)).fold(0.0, f64::max)
+    }
+    /// Esconderse con la acción menor y golpear desde el sigilo en el mismo turno, si así se gana algo.
+    fn stalk(&mut self, i: usize, only: Option<&str>, over: f64) -> bool {
+        let w = self.who(i);
+        if !self.m[w].rasgos.sigilo.menor || self.trato(i).sigilo == "final" { return false; }
+        let Some(dc) = self.cloak(i) else { return false };
+        let now = self.prospect(i, only);
+        self.live[w].hid = Some(Hid { roll: 20, ..Default::default() });
+        let then = self.prospect(i, only);
+        self.live[w].hid = None;
+        let p = self.slinks(i, dc);
+        if p * (then - now) <= over.max(0.5) { return false; }
+        self.c.fighters[i].used_minor = true; self.sneak(i, dc);
+        true
     }
 
     fn turn(&mut self) -> Res<()> {
         let i = self.c.turn;
         let w = self.who(i);
         let m = &self.m[w];
+        { let luck = self.c.rng.die(97) as usize; let first = self.live[w].turns == 0; let n = &mut self.memos[w]; n.rested = !first && !n.attacked; n.attacked = false; n.moved = 0; n.bare = false; n.luck = luck; }
+        self.cause = String::new();
         self.live[w].turns += 1; self.live[w].sap = false; self.live[w].struck = false;
         for v in self.live[w].ready.values_mut() { *v -= 1; }
         self.live[w].ready.retain(|_, v| *v > 0);
+        self.fire(i, Ev::Turno, None);
+        self.mood(i);
+        self.wriggle(i);
         if m.rasgos.cada > 0 && self.live[w].turns % m.rasgos.cada == 0 { self.heal(i, i, m.rasgos.regenera); }
         if self.live[w].hid.is_some() {
             if self.watched(i) { self.reveal(i); } else { if let Some(h) = &mut self.live[w].hid { h.turns += 1; } if m.rasgos.sigilo.cura > 0 { self.heal(i, i, m.rasgos.sigilo.cura); } }
@@ -941,7 +1266,7 @@ impl Battle<'_> {
         let tick: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.cura.is_empty()).map(|e| (e.cura.clone(), e.de.clone())).collect();
         for (e, de) in tick { let x = self.throw(i, &e); let by = self.c.fighters.iter().position(|f| f.id == de).unwrap_or(i); self.heal(by, i, x); }
         let sore: Vec<(String, String)> = self.f(i).effects.iter().filter(|e| !e.dano.is_empty()).map(|e| (e.nombre.clone(), e.dano.clone())).collect();
-        for (n, e) in sore { let x = self.throw(i, &e); let who = self.f(i).name.clone(); self.c.say(format!("{who} pierde {x} de vida ({}).", n.to_lowercase())); self.c.damage(i, x, self.r); self.out[w].taken += x; if self.f(i).downed.is_some() { self.fall(i); } }
+        for (n, e) in sore { let x = self.throw(i, &e); let who = self.f(i).name.clone(); self.c.say(format!("{who} pierde {x} de vida ({}).", n.to_lowercase())); self.c.damage(i, x, self.r); self.out[w].taken += x; self.memos[w].hurt += x; if self.f(i).downed.is_some() { self.fall(i); } }
         if !self.f(i).active() { return Ok(()); }
         // Autocacería: 1 es Fuerza (o su variante) y 2 es Arcano.
         let mut only: Option<String> = None;
@@ -965,7 +1290,7 @@ impl Battle<'_> {
             to.truncate(s.objetivos.max(s.alcanza).max(1) as usize);
             return self.cast(i, k, &to, true);
         }
-        let stuck = |b: &Self| b.f(i).blocked(|e| e.sin_atacar || e.sin_regular).is_some();
+        let stuck = |b: &Self| b.f(i).blocked(|e| e.sin_atacar || e.sin_regular || e.guarda).is_some();
         self.weigh();
         // Quien puede buscar como acción menor lo hace antes que nada.
         if m.rasgos.sigilo.ve_menor > 0 && !self.f(i).cds.contains_key("buscar") && self.f(i).blocked(|e| e.sin_menor).is_none() {
@@ -987,9 +1312,11 @@ impl Battle<'_> {
                 let Some(p) = self.judge(i, k, left) else { continue };
                 // En autocacería basta con que sirva; si no, se guarda hasta que rinda bien.
                 let full: f64 = s.propio.iter().chain(&s.grupo).map(|e| if e.usos > 0 { 0.0 } else { (e.turnos as f64 / left).max(1.0) }).fold(1.0, f64::max);
-                let bar = if m.auto { 0.5 } else { let heal = if s.cura.is_empty() { 0.0 } else { self.mean(i, &s.cura) * 0.5 }; (0.12 * self.threat[i]).max(heal) * full.min(2.0) };
+                let bar = if m.auto || m.trato.habilidades == "pronto" { 0.5 } else { (if m.trato.habilidades == "reserva" { 2.5 } else { 1.0 }) * { let heal = if s.cura.is_empty() { 0.0 } else { self.mean(i, &s.cura) * 0.5 }; (0.12 * self.threat[i]).max(heal) * full.min(2.0) } };
                 if p.value > bar && best.as_ref().is_none_or(|b| p.value > b.value) { best = Some(p); }
             }
+            // Esconderse antes de pegar compite con las demás acciones menores.
+            if self.stalk(i, only.as_deref(), best.as_ref().map_or(0.0, |p| p.value)) { best = None; self.weigh(); }
             if let Some(p) = best {
                 // Si dar un paso es la única forma de atacar, el paso vale más.
                 let need = !stuck(self) && { let l = self.strikes(i, only.as_deref()); !l.is_empty() && l.iter().all(|x| x.walk != 0) && l.iter().map(|x| x.value).fold(0.0, f64::max) > p.value };
@@ -999,6 +1326,7 @@ impl Battle<'_> {
         let more = self.live[w].again; self.live[w].again = false;
         for _ in 0..if more { 2 } else { 1 } {
         if !self.f(i).active() || self.foes(i).is_empty() { return Ok(()); }
+        if m.trato.huye > 0 && self.f(i).hp * 100 < self.f(i).hp_max * m.trato.huye && self.f(i).blocked(|e| e.sin_regular).is_none() && self.flee(i)? { self.c.fighters[i].used_regular = true; if self.memos[w].fled { self.out[w].fled += 1; } return Ok(()); }
         if self.f(i).blocked(|e| e.sin_regular).is_none() {
             let left = self.left(i);
             let mut skills: Vec<Plan> = (0..m.habilidades.len()).filter(|k| m.habilidades[*k].hueco == "regular" && self.can(i, *k) && (m.habilidades[*k].golpes == 0 || !stuck(self))).filter_map(|k| self.judge(i, k, left)).collect();
@@ -1010,7 +1338,7 @@ impl Battle<'_> {
             let top = |l: &mut Vec<Plan>| { l.sort_by(|a, b| b.value.total_cmp(&a.value)); if l.is_empty() { None } else { Some(l.remove(0)) } };
             let (s, h) = (top(&mut skills), top(&mut hits));
             // En autocacería la habilidad sale en cuanto sirve de algo; si no, solo si es lo que más rinde.
-            let p = match (s, h) { (Some(s), Some(h)) => if (m.auto && s.value > 0.5) || s.value > h.value { Some(s) } else { Some(h) }, (s, h) => h.or(s) };
+            let p = match (s, h) { (Some(s), Some(h)) => if ((m.auto || m.trato.habilidades == "pronto") && s.value > 0.5) || s.value > h.value * if m.trato.habilidades == "reserva" { 1.35 } else { 1.0 } { Some(s) } else { Some(h) }, (s, h) => h.or(s) };
             match p {
                 Some(p) => {
                     self.walk(i, p.walk)?;
@@ -1021,21 +1349,26 @@ impl Battle<'_> {
                         _ => self.blow(i, &p)?,
                     }
                 }
-                None if stuck(self) || self.foes(i).iter().all(|t| self.f(*t).effects.iter().any(|e| e.intocable) || self.hidden(*t)) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.c.fighters[i].cds.insert("defensa_absoluta".into(), int(self.r, "/combate/cd/defensa_absoluta", 3) + 1); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
+                None if stuck(self) || self.foes(i).iter().all(|t| self.f(*t).effects.iter().any(|e| e.intocable) || self.hidden(*t)) => if !self.f(i).cds.contains_key("defensa_absoluta") { self.c.fighters[i].absolute = true; self.wait(i, "defensa_absoluta", 3); let n = self.f(i).name.clone(); self.c.say(format!("{n} se centra en defender.")); },
                 None => {
                     // Nadie a su alcance: se acerca.
                     let mut go = 0;
-                    if !self.f(i).cds.contains_key("acercar") { go += self.c.rng.die(2) * m.rasgos.mueve.max(1); self.c.fighters[i].cds.insert("acercar".into(), int(self.r, "/combate/cd/acercar", 2) + 1); }
-                    if !self.f(i).used_minor && self.f(i).blocked(|e| e.sin_menor).is_none() { go += 1; }
-                    if go > 0 { let _ = self.c.step(i, false, go, self.r); }
+                    if m.trato.distancia == "quieto" { continue; }
+                    if !self.f(i).used_minor && self.f(i).blocked(|e| e.sin_menor).is_none() { go += self.stride(i); self.c.fighters[i].used_minor = true; }
+                    let strong = !self.f(i).cds.contains_key("acercar");
+                    if strong { go += self.c.rng.die(2) * m.rasgos.mueve.max(1); self.wait(i, "acercar", 2); self.c.fighters[i].used_regular = true; }
+                    if go > 0 { self.go(i, false, go, strong)?; }
                 }
             }
         }
         }
+        // Defenderse del todo sin dejar de atacar.
+        if m.rasgos.absoluta_ataca && self.f(i).active() && !self.f(i).cds.contains_key("defensa_absoluta") && !self.foes(i).is_empty() && self.press(i) > self.f(i).hp_max as f64 * 0.03 { let x = self.cd(i, "defensa_absoluta", 3); let f = &mut self.c.fighters[i]; f.absolute = true; f.cds.insert("defensa_absoluta".into(), x + 1); let n = format!("{} levanta su defensa absoluta sin dejar de atacar.", f.name); self.c.say(n); *self.out[w].used.entry("Defensa absoluta".into()).or_default() += 1; }
         // Quien pelea a distancia usa el paso libre para salir del cuerpo a cuerpo.
         if !m.auto && self.f(i).active() && !self.f(i).used_minor && self.walks(i).contains(&-1) && !self.foes(i).is_empty() {
             let (lo, hi) = self.reach(i, &self.best_strike(i).0);
-            if lo > 0 { let d = self.foes(i).iter().map(|t| self.dist(i, *t)).min().unwrap_or(0); if d < hi && d <= 2 { self.walk(i, -1)?; } }
+            let want = m.trato.distancia.as_str();
+            if (lo > 0 && want != "cerca") || want == "lejos" { let d = self.foes(i).iter().map(|t| self.dist(i, *t)).min().unwrap_or(0); if d < hi && d <= 2 { if m.rasgos.aleja_menor && d + 2 <= hi && !self.f(i).cds.contains_key("alejar") { self.c.fighters[i].used_minor = true; let x = self.c.rng.die(2) * m.rasgos.aleja.max(1) * m.rasgos.mueve.max(1); self.wait(i, "alejar", 3); self.go(i, true, x, true)?; } else { self.walk(i, -1)?; } } }
         }
         Ok(())
     }
@@ -1044,9 +1377,11 @@ impl Battle<'_> {
         self.c.start()?;
         if self.m.iter().any(|m| m.rasgos.primero) { let m = self.m; self.c.fighters.sort_by_key(|f| !m[f.id.parse::<usize>().unwrap_or(0)].rasgos.primero); }
         for i in 0..self.c.fighters.len() { let e = self.mem(i).rasgos.escudo.clone(); if !e.is_empty() { self.c.fighters[i].armor = self.throw(i, &e); } }
+        self.prelude()?;
         loop {
             let alive = |s: &str| self.c.fighters.iter().any(|f| f.side == s && f.active());
             match (alive("A"), alive("B")) { (true, false) => return Ok(Some(0)), (false, true) => return Ok(Some(1)), (false, false) => return Ok(None), _ => {} }
+            while (self.curve.len() as i64) < self.c.round.min(41) { let life = |s: &str| self.c.fighters.iter().filter(|f| f.side == s && f.active()).map(|f| f.hp).sum::<i64>(); let x = [life("A"), life("B")]; self.curve.push(x); }
             if self.c.round > max { return Ok(None); }
             let i = self.c.turn;
             if self.f(i).active() { self.turn()?; if self.f(i).active() { self.rest(i); } }
@@ -1054,7 +1389,7 @@ impl Battle<'_> {
             if let Some(n) = self.live[w].stand { if self.f(i).hp > 1 { self.live[w].stand = None } else if n <= 1 { self.live[w].stand = None; self.c.damage(i, 1, self.r); } else { self.live[w].stand = Some(n - 1) } }
             let up: Vec<(usize, i64)> = (0..self.c.fighters.len()).filter(|x| self.f(*x).active()).map(|x| (x, self.f(x).hp)).collect();
             if up.is_empty() || self.c.end_turn(self.r).is_err() { return Ok(None); }
-            for (x, hp) in up { let w = self.who(x); self.out[w].taken += (hp - self.f(x).hp).max(0); if self.f(x).downed.is_some() { self.fall(x); } }
+            for (x, hp) in up { let w = self.who(x); let y = (hp - self.f(x).hp).max(0); self.out[w].taken += y; self.memos[w].hurt += y; if y > 0 { self.mood(x); self.fire(x, Ev::VidaBaja, None); } if self.f(x).downed.is_some() { self.fall(x); } }
         }
     }
 }
@@ -1064,7 +1399,7 @@ fn odds(need: f64, mode: i64) -> f64 { let p = ((21.0 - need) / 20.0).clamp(0.05
 fn luck(s: &Skill) -> f64 { if s.azar_pct.is_empty() { 1.0 } else { s.azar_pct.iter().sum::<i64>() as f64 / s.azar_pct.len() as f64 / 100.0 } }
 fn die_mv(f: &Fighter, s: &str) -> (f64, f64) { let Some(s) = crate::docs::stat(s) else { return (0.0, 0.0) }; let (n, x) = (f.dice_n(s) as f64, f.faces(s) as f64); (n * (x + 1.0) / 2.0 + f.fixed(s) as f64, n * (x * x - 1.0) / 12.0) }
 fn join(a: &str, b: &str) -> String { match (a.is_empty(), b.is_empty()) { (true, _) => b.into(), (_, true) => a.into(), _ => format!("{a}+{b}") } }
-fn harmful(e: &Effect) -> bool { e.sin_atacar || e.sin_regular || e.sin_menor || e.sin_alejar || e.sin_sigilo || e.sin_defensa || e.vendido || e.peor || e.ciego || e.vida_pct > 0 || e.stat_pct > 0 || e.defensa_pct > 0 || !e.menos_ataque.is_empty() || !e.menos_defensa.is_empty() || !e.dano.is_empty() || !e.obliga.is_empty() }
+fn harmful(e: &Effect) -> bool { e.lento > 0 || e.traba || e.sin_atacar || e.sin_regular || e.sin_menor || e.sin_alejar || e.sin_sigilo || e.sin_defensa || e.vendido || e.peor || e.ciego || e.vida_pct > 0 || e.stat_pct > 0 || e.defensa_pct > 0 || !e.menos_ataque.is_empty() || !e.menos_defensa.is_empty() || !e.dano.is_empty() || !e.obliga.is_empty() }
 /// La estadística que más conviene debilitar: con la que mejor ataca.
 fn stat_of(f: &Fighter) -> &'static str { STATS.into_iter().filter(|s| *s != "Constitución").max_by_key(|s| f.dice_n(s) * f.faces(s) + f.fixed(s)).unwrap_or("Fuerza") }
 
@@ -1084,7 +1419,7 @@ fn fight<'a>(m: &'a [Member], k: &'a Known, seed: u64, r: &'a Value) -> Res<Batt
         if cut > 0 { let v = f.stats.entry("Fuerza".into()).or_insert(1); *v = (*v - cut).max((*v).min(5)); }
         c.add(f)?;
     }
-    Ok(Battle { k, c, m, live: vec![Live::default(); m.len()], out: vec![Side::default(); m.len()], r, threat: vec![], weighed: -1 })
+    Ok(Battle { k, c, m, live: vec![Live::default(); m.len()], memos: vec![Memo::default(); m.len()], cause: String::new(), curve: vec![], out: vec![Side::default(); m.len()], r, threat: vec![], weighed: -1 })
 }
 
 /// Repite el combate y resume quién gana, cuánto dura y qué hace cada uno.
@@ -1098,17 +1433,22 @@ pub fn battle(m: &[Member], runs: usize, seed: u64, hide: i64, r: &Value) -> Res
     let mut rng = Rng(seed);
     let known = Known::new(m, r, hide);
     let (mut wins, mut games, mut all) = ([0usize; 3], vec![], vec![(Side::default(), 0usize, 0i64); m.len()]);
+    let (mut curve, mut ends): (Vec<[i64; 3]>, Vec<(usize, i64, i64)>) = (vec![], vec![]);
     for _ in 0..runs {
         let s = rng.die(i64::MAX) as u64;
         let mut b = fight(m, &known, s, r)?;
         let win = b.run(100)?;
         wins[win.unwrap_or(2)] += 1;
         games.push((b.c.round, win, s));
+        for (k, x) in b.curve.iter().enumerate() { if curve.len() <= k { curve.push([0i64; 3]); } curve[k][0] += x[0]; curve[k][1] += x[1]; curve[k][2] += 1; }
+        let last: Vec<i64> = ["A", "B"].iter().map(|s| b.c.fighters.iter().filter(|f| f.side == *s && f.active()).map(|f| f.hp).sum()).collect();
+        ends.push((b.curve.len(), last[0], last[1]));
         for f in &b.c.fighters {
             let k: usize = f.id.parse().unwrap_or(0);
             let (t, up, hp) = &mut all[k];
             let o = &b.out[k];
-            t.dealt += o.dealt; t.taken += o.taken; t.healed += o.healed; t.kills += o.kills;
+            t.dealt += o.dealt; t.taken += o.taken; t.healed += o.healed; t.kills += o.kills; t.tries += o.tries; t.lands += o.lands; t.crits += o.crits; t.dodges += o.dodges; t.top = t.top.max(o.top); t.fled += o.fled;
+            for (n, x) in &o.by { *t.by.entry(n.clone()).or_default() += x; }
             for j in 0..2 { t.rolls[j] += o.rolls[j]; }
             for (n, x) in &o.with { *t.with.entry(n.clone()).or_default() += x; }
             for (n, x) in &o.used { *t.used.entry(n.clone()).or_default() += x; }
@@ -1127,7 +1467,11 @@ pub fn battle(m: &[Member], runs: usize, seed: u64, hide: i64, r: &Value) -> Res
     let mut b = fight(m, &known, g.2, r)?;
     b.run(100)?;
     let n = runs as f64;
-    Ok(json!({"runs": runs, "seed": seed.to_string(), "wins": wins, "rounds": {"p10": pct(10), "median": pct(50), "p90": pct(90)}, "histogram": hist.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
-        "members": m.iter().zip(&all).map(|(x, (s, up, hp))| json!({"name": x.fighter.name, "side": x.fighter.side, "grupo": x.grupo, "auto": x.auto, "hp_max": x.fighter.hp_max, "alive": *up as f64 / n, "hp": *hp as f64 / (*up).max(1) as f64, "dealt": s.dealt as f64 / n, "taken": s.taken as f64 / n, "healed": s.healed as f64 / n, "kills": s.kills as f64 / n, "rolls": s.rolls, "with": s.with.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>(), "used": s.used.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+    // Vida media de cada bando al empezar cada ronda; los combates ya acabados cuentan con lo que les quedó.
+    let full: Vec<f64> = ["A", "B"].iter().map(|s| m.iter().filter(|x| x.fighter.side == *s).map(|x| x.fighter.hp_max).sum::<i64>().max(1) as f64).collect();
+    let shown = (pct(90) as usize + 1).min(curve.len());
+    let life: Vec<Value> = (0..shown).map(|k| { let done = ends.iter().filter(|e| e.0 <= k); let (a, b) = done.fold((0, 0), |s, e| (s.0 + e.1, s.1 + e.2)); json!([(curve[k][0] + a) as f64 / n / full[0], (curve[k][1] + b) as f64 / n / full[1]]) }).collect();
+    Ok(json!({"runs": runs, "seed": seed.to_string(), "wins": wins, "rounds": {"p10": pct(10), "median": pct(50), "p90": pct(90)}, "curve": life, "histogram": hist.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        "members": m.iter().zip(&all).map(|(x, (s, up, hp))| json!({"name": x.fighter.name, "side": x.fighter.side, "grupo": x.grupo, "auto": x.auto, "hp_max": x.fighter.hp_max, "alive": *up as f64 / n, "hp": *hp as f64 / (*up).max(1) as f64, "dealt": s.dealt as f64 / n, "taken": s.taken as f64 / n, "healed": s.healed as f64 / n, "kills": s.kills as f64 / n, "rolls": s.rolls, "tries": s.tries as f64 / n, "lands": s.lands as f64 / n, "crits": s.crits as f64 / n, "dodges": s.dodges as f64 / n, "top": s.top, "fled": s.fled as f64 / n, "by": s.by.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>(), "with": s.with.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>(), "used": s.used.iter().map(|(k, v)| json!([k, *v as f64 / n])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "sample": {"winner": g.1, "rounds": g.0, "log": b.c.log}}))
 }
