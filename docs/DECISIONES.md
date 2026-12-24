@@ -38,6 +38,7 @@
 - **D-31** (autor) En el laboratorio cuenta todo menos la magia y las invocaciones, y el dado final sale de las piezas puestas. Las criaturas no esquivan ni usan el ataque de sacrificio salvo que una habilidad suya lo permita. Cada combatiente tiene su propio comportamiento, que se elige en su ficha. La acción menor va antes que la regular cuando la aprovecha. Sentencia Latente (Ejecutor) y Presencia del Adalid empiezan activas en el turno 0 sin gastar acción.
 - **D-32** (autor) En el laboratorio, a quien está en sigilo no se le puede atacar hasta que lo encuentran o sale por sí mismo. Tampoco le llegan ataques en área, golpes desviados ni estados de sus rivales. Esconderse es acción regular; con el Errante, menor.
 - **D-33** (autor) Quien tiene una habilidad para sumar otra estadística al Detectar Sigilo suma los puntos, no un dado: 20 de Inteligencia y 10 de Arcano son 1d20+3.
+- **D-35** (autor) Con más de un enemigo a la vista, el Ejecutor marca a uno, ataca a otro hasta juntar las 3 cargas de Sentencia Latente y entonces le da su golpe más fuerte. Se puede quitar en su ficha del laboratorio. Marca a quien menos urge matar, guarda el golpe fuerte solo el último turno de carga, y no espera si no llega a otro o si el marcado está por debajo del 20 % de vida.
 - **D-34** (autor) La vida de una criatura sale solo de su Constitución, sin los demás dados ni el bono: con 3d20+15 son 20 × 5 = 100.
 
 ## Interpretaciones de reglas

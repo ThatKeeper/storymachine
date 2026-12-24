@@ -304,7 +304,14 @@ impl Battle<'_> {
         let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.seen(i).into_iter().find(|j| self.f(*j).id == e.obliga));
         let mut l: Vec<usize> = self.seen(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
             .filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect();
-        if !area && forced.is_none() { self.prefer(i, &mut l); }
+        if !area && forced.is_none() {
+            match self.patient(i) {
+                Some((p, n, top)) if n >= top && l.contains(&p) => return vec![p],
+                Some((p, n, top)) if n < top && l.len() > 1 => l.retain(|t| *t != p),
+                _ => {}
+            }
+            self.prefer(i, &mut l);
+        }
         l
     }
     /// Cuánto daño esperado por turno hace cada combatiente. En combates grandes se repasa entero una vez por ronda
@@ -354,8 +361,24 @@ impl Battle<'_> {
         e
     }
     fn worth(&self, t: usize, e: Est) -> f64 { e.e + e.kill * self.threat[t] * 1.5 }
+    /// La estrategia de marcar a uno y pegar a otro: a quién tiene marcado, cuántas cargas lleva y cuántas caben.
+    /// Solo con más de un rival a la vista, y no si se le ha pedido un rival concreto o el marcado está a punto de caer.
+    fn patient(&self, i: usize) -> Option<(usize, i64, i64)> {
+        let (top, want) = (self.traits(i).acecho.1, self.trato(i));
+        if top <= 0 || want.marca == "libre" || want.objetivo.starts_with('=') { return None; }
+        let (who, n) = self.live[self.who(i)].prey?;
+        let l = self.seen(i);
+        let t = l.iter().copied().find(|t| self.who(*t) == who)?;
+        (l.len() > 1 && self.f(t).hp * 5 > self.f(t).hp_max).then_some((t, n.max(0), top))
+    }
+    /// Su habilidad de un solo objetivo que más daño haría al marcado: se guarda para cuando estén todas las cargas.
+    fn saved(&self, i: usize, prey: usize) -> Option<usize> {
+        let power = |s: &Skill| { let (st, ex, ki) = self.swing(i, s); self.est_as(i, prey, &st, &ex, s.sin_bonos, s.sin_defensa, &ki, true).e * s.golpes as f64 * if s.pct > 0 { s.pct as f64 / 100.0 } else { 1.0 } };
+        self.mem(i).habilidades.iter().enumerate().filter(|(k, s)| s.golpes > 0 && s.objetivos <= 1 && s.hueco != "defensiva" && self.live[self.who(i)].ready.get(k).is_none_or(|v| *v < 900)).max_by(|a, b| power(a.1).total_cmp(&power(b.1))).map(|x| x.0)
+    }
     /// Lo que pesa elegir a `t`: la prioridad que atrae, y dejar crecer a la presa marcada si hay otro a quien pegar.
     fn taste(&self, i: usize, t: usize) -> f64 {
+        if let Some((p, n, top)) = self.patient(i) { return self.draw(i, t) * if p != t { 1.0 } else if n >= top { 2.0 } else { 0.1 }; }
         let top = self.traits(i).acecho.1;
         let wait = self.live[self.who(i)].prey.filter(|p| top > 0 && p.0 == self.who(t) && p.1 < top && self.f(t).hp * 3 > self.f(t).hp_max && self.foes(i).iter().any(|x| *x != t && !self.hidden(*x)));
         self.draw(i, t) * wait.map_or(1.0, |p| 1.0 - 0.12 * (top - p.1.max(0)) as f64)
@@ -465,6 +488,9 @@ impl Battle<'_> {
         let s = &self.mem(i).habilidades[k];
         if s.pide_sigilo && !self.hidden(i) { return None; }
         let prey_now = self.live[self.who(i)].prey.map(|p| p.0);
+        let slow = self.patient(i).filter(|(_, n, top)| n < top);
+        // En el último turno de carga se guarda el golpe fuerte. Guardarlo antes cuesta más de lo que da.
+        if slow.is_some_and(|(p, n, top)| s.golpes > 0 && top - n == 1 && s.cd > 1 && self.saved(i, p) == Some(k)) { return None; }
         let mut best: Option<Plan> = None;
         let team = self.allies(i);
         // Efectos que no dependen de acertar.
@@ -531,6 +557,8 @@ impl Battle<'_> {
                 (t, v + p * st)
             }).collect();
             each.sort_by(|a, b| b.1.total_cmp(&a.1));
+            // Mientras carga no gasta la marca con un golpe repartido.
+            if let (true, true, Some((p, ..))) = (hits, n > 1, slow) { if each.iter().any(|x| x.0 == p) { if n > 8 { continue; } each.retain(|x| x.0 != p); } }
             each.truncate(if hits { n } else { s.alcanza.max(1) as usize });
             if each.is_empty() { continue; }
             let mut v = each.iter().map(|x| x.1).sum::<f64>() + base;
@@ -545,6 +573,8 @@ impl Battle<'_> {
         let mut out = vec![];
         let mut gamble = self.gambles(i);
         if self.f(i).cds.contains_key("sacrificio") && !self.reckless(i) && self.cd(i, "sacrificio", 3) > 0 { gamble = 0; }
+        // Sin otra habilidad fuerte que guardar, lo que se guarda es el sacrificio.
+        if gamble == 1 && self.patient(i).is_some_and(|(p, n, top)| top - n == 1 && self.saved(i, p).is_none()) { gamble = 0; }
         let twice = |s: &str| if m.rasgos.doble == s { 2.0 } else { 1.0 };
         let heal = if m.rasgos.cura_golpe.is_empty() { 0.0 } else { let x = self.mean(i, &m.rasgos.cura_golpe); self.rate(i) * self.allies(i).iter().map(|t| self.aid(i, *t, x, 2.0)).fold(0.0, f64::max) };
         // Si salen todos los dados a 1 se pierde el turno siguiente: con dados pequeños pasa a menudo.
@@ -785,6 +815,11 @@ impl Battle<'_> {
         if eye { self.c.fighters[t].armor = 0; }
         let prey = self.live[self.who(i)].prey.filter(|p| self.mem(i).rasgos.acecho.1 > 0 && p.0 == self.who(t)).map_or(0, |p| p.1.max(0));
         let sharp = self.plus(i, t, En::Critico, stat);
+        if prey > 0 {
+            let (n, o) = (self.f(i).name.clone(), self.f(t).name.clone());
+            self.c.say(format!("{n} descarga su marca sobre {o}: {prey} {}.", if prey == 1 { "carga" } else { "cargas" }));
+            if prey >= self.mem(i).rasgos.acecho.1 { let w = self.who(i); *self.out[w].used.entry("Golpe con todas las cargas".into()).or_default() += 1; }
+        }
         if eye || prey > 0 || sharp > 0 {
             let base = self.f(i).effects.iter().filter(|e| e.critico_pct > 0 && (e.con.is_empty() || e.con == stat)).map(|e| e.critico_pct).min().unwrap_or(75);
             self.c.fighters[i].effects.push(Effect { nombre: "·".into(), turnos: 1, ignora_reduccion: eye, critico_pct: if prey > 0 || sharp > 0 { base - 5 * prey - sharp } else { 0 }, ..Default::default() });
@@ -1204,16 +1239,21 @@ impl Battle<'_> {
         if tr.acecho.1 > 0 {
             let alive = |b: &Self, p: usize| b.foes(i).iter().any(|t| b.who(*t) == p);
             match self.live[w].prey {
-                Some((p, n)) if alive(self, p) => self.live[w].prey = Some((p, (n + 1).min(tr.acecho.1))),
+                Some((p, n)) if alive(self, p) => {
+                    self.live[w].prey = Some((p, (n + 1).min(tr.acecho.1)));
+                    if n >= 0 && n < tr.acecho.1 && self.foes(i).len() > 1 { if let Some(t) = self.foes(i).into_iter().find(|t| self.who(*t) == p) { let m = format!("La marca de {} sobre {} sube a {} de {}.", self.f(i).name, self.f(t).name, n + 1, tr.acecho.1); self.c.say(m); } }
+                }
                 _ => self.mark_prey(i, 0),
             }
         }
     }
 
-    /// Elige a la presa a la que acechar: la que más pesa y aguanta lo bastante para que merezca la pena.
+    /// Elige a la presa a la que acechar: la que menos urge matar, porque será la última en recibir. Yendo por libre, la que más pesa.
     fn mark_prey(&mut self, i: usize, from: i64) {
         let w = self.who(i);
-        self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| (self.threat[*a] * self.f(*a).hp as f64).total_cmp(&(self.threat[*b] * self.f(*b).hp as f64))).map(|t| (self.who(t), from));
+        let (free, want) = (self.trato(i).marca == "libre", self.trato(i).objetivo.strip_prefix('=').unwrap_or("").to_string());
+        let weight = |a: usize| if !want.is_empty() && self.mem(a).grupo == want { f64::MAX } else if free { self.threat[a] * self.f(a).hp as f64 } else { -self.threat[a] / self.f(a).hp.max(1) as f64 };
+        self.live[w].prey = self.foes(i).into_iter().max_by(|a, b| weight(*a).total_cmp(&weight(*b))).map(|t| (self.who(t), from));
         if from > 0 { if let Some((p, _)) = self.live[w].prey { if let Some(t) = (0..self.c.fighters.len()).find(|x| self.who(*x) == p) { let m = format!("{} marca a {} antes de empezar.", self.f(i).name, self.f(t).name); self.c.say(m); } } }
     }
     /// Turno 0: lo que se activa antes de empezar, sin gastar ninguna acción.

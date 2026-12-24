@@ -419,6 +419,15 @@ fn laboratorio_se_comporta_como_se_pide() {
     assert!(log(&x).contains("empieza con Presencia activa")); assert_eq!(used(&x, 0, "Presencia"), 1.0); assert!(wins(&x) > wins(&plain) + 0.1);
     let x = go(vec![one("A", "A", json!({"rasgos": {"acecho": ["d5", 3]}})), one("B", "B", json!({}))]);
     assert!(log(&x).contains("marca a B antes de empezar") && wins(&x) > wins(&plain));
+    // Con más de un rival, el ejecutor pega a otro hasta tener tres cargas y guarda su golpe fuerte para el marcado.
+    let hunt = |how: &str| go(vec![one("A", "A", json!({"trato": {"marca": how, "sacrificio": "nunca"}, "rasgos": {"acecho": ["d5", 3]}, "habilidades": [{"name": "Tajo", "hueco": "regular", "cd": 5, "golpes": 1, "objetivos": 1, "extra": "2d10"}]})), one("B", "B", json!({})), one("C", "B", json!({}))]);
+    let x = hunt(""); let l: Vec<&str> = x["sample"]["log"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let prey = l.iter().find_map(|s| s.strip_prefix("A marca a ")).unwrap().split(' ').next().unwrap();
+    let first = |what: &str| l.iter().position(|s| s.starts_with(what)).unwrap_or(usize::MAX);
+    let mark = first(&format!("A ataca a {prey} "));
+    assert!(mark < usize::MAX && first(&format!("La marca de A sobre {prey} sube a 3 de 3")) < mark && l[mark - 1] == format!("A descarga su marca sobre {prey}: 3 cargas."), "{l:#?}");
+    assert!(l.windows(2).any(|w| w[0] == "A usa Tajo." && w[1].ends_with(": 3 cargas.")), "{l:#?}");
+    assert!(used(&x, 0, "Golpe con todas las cargas") > used(&hunt("libre"), 0, "Golpe con todas las cargas"));
     // Una habilidad que sale del sigilo mantiene los dos golpes ocultos.
     let twin = |a: bool| { let x = go(vec![one("A", "A", json!({"rasgos": {"sigilo": {"entra": true, "menor": true, "ventaja": 1}}, "habilidades": [{"name": "Daga", "hueco": "regular", "cd": 6, "golpes": 2, "objetivos": 1, "acecha": a, "si_critico": "1d10"}]})), one("B", "B", json!({}))]); (used(&x, 0, "Ataque desde sigilo"), wins(&x)) };
     let (p, q) = (twin(true), twin(false)); assert!(p.0 > q.0 + 0.3 && p.1 > q.1, "{p:?} {q:?}");

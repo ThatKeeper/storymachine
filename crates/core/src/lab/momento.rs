@@ -21,6 +21,8 @@ pub struct Trato {
     pub cura_desde: i64, pub huye: i64,
     /// Recibir golpes por un compañero: nunca, siempre o, vacío, cuando lo salva.
     pub protege: String,
+    /// Con quien acumula cargas sobre un marcado: libre (pega a quien le convenga) o, vacío, pega a otro hasta tenerlas todas.
+    pub marca: String,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
