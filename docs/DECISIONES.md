@@ -38,7 +38,7 @@
 - **D-31** (autor) En el laboratorio cuenta todo menos la magia y las invocaciones, y el dado final sale de las piezas puestas. Las criaturas no esquivan ni usan el ataque de sacrificio salvo que una habilidad suya lo permita. Cada combatiente tiene su propio comportamiento, que se elige en su ficha. La acción menor va antes que la regular cuando la aprovecha. Sentencia Latente (Ejecutor) y Presencia del Adalid empiezan activas en el turno 0 sin gastar acción.
 - **D-32** (autor) En el laboratorio, a quien está en sigilo no se le puede atacar hasta que lo encuentran o sale por sí mismo. Tampoco le llegan ataques en área, golpes desviados ni estados de sus rivales. Esconderse es acción regular; con el Errante, menor.
 - **D-33** (autor) Quien tiene una habilidad para sumar otra estadística al Detectar Sigilo suma los puntos, no un dado: 20 de Inteligencia y 10 de Arcano son 1d20+3.
-- **D-34** (autor) La vida de una criatura cuenta un solo dado de Constitución: con 3d20+15 son (20 + 15) × 5.
+- **D-34** (autor) La vida de una criatura sale solo de su Constitución, sin los demás dados ni el bono: con 3d20+15 son 20 × 5 = 100.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -58,7 +58,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Las mejoras del yunque suman a la misma estadística que la calidad. Al llegar a +5 se abre una ranura de mineral más.
 - La reducción de 5 de las armaduras pesadas se resta al final, después de defensa y crítico. Un instrumento cambia su daño solo si el personaje tiene Armamento Danzante.
 - El equipo guardado ocupa un hueco de la mochila; el puesto, ninguno.
-- Laboratorio: la vida de una criatura no está en los documentos. Se usa la regla de los personajes con un solo dado (D-34), y se puede cambiar en cada criatura.
+- Laboratorio: la vida de una criatura no está en los documentos. Se usa la Constitución × 5, sin bono (D-34), y se puede cambiar en cada criatura.
 - Laboratorio: con varios dados (3d25), es crítico pasar del 75 % del total posible, pifia si todos salen 1 y defensa máxima si todos salen al máximo.
 - Laboratorio: el 1d2 decide el ataque básico. Una mejora ligada a una estadística solo se usa si salió ese tipo de ataque. El ataque de sacrificio queda para el modo normal.
 - Laboratorio: cuentan también los réquiems que lleva en repertorio, los genes y los minerales con efecto propio en combate. Los réquiems que tiene sin llevar aparecen sin marcar.

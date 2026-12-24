@@ -401,8 +401,8 @@ export function explain(s: Row): string {
 export function creature(f: Beast, name: string, perPoint: number) {
   const b: Body = { stats: Object.fromEntries(STATS.map((s) => [s, 1])), bonus: {}, count: {} }, own: string[] = []
   for (const [k, v] of f.dice) { const s = stat(k), m = /(\d*)d(\d+)\s*(?:\+\s*(\d+))?/.exec(v); if (!s || !m) continue; b.stats[s] = +m[2]; b.count[s] = +m[1] || 1; b.bonus[s] = +(m[3] ?? 0); own.push(s) }
-  // Para la vida solo cuenta un dado: 3d20+15 son 20+15 puntos.
-  const hp = (b.stats['Constitución'] + (b.bonus['Constitución'] ?? 0)) * perPoint
+  // Para la vida solo cuenta la estadística, sin los demás dados ni el bono: 3d20+15 son 20 puntos.
+  const hp = b.stats['Constitución'] * perPoint
   const ataques: Strike[] = own.filter((s) => s !== 'Constitución').map((s) => ({ name: s, stat: s, extra: '', kind: 'Normal' }))
   return { fighter: { name, ...b, hp, hp_max: hp, anomalous: true } as Row, ataques, moves: f.skills.filter((s) => s.name).map((s, k) => readWritten(s, k, b, name)) }
 }

@@ -70,8 +70,8 @@ test('el dado final sale del equipo y cada uno se comporta como se le pide', asy
   // Lo que come suma a su dado, y se dice de dónde sale.
   await a.getByLabel('Ha comido').selectOption('Conserva de carnes y frutas'); await expect(dice).toHaveText(`${before.replace(/\+\d+$/, '')}+${+(/\+(\d+)$/.exec(before)?.[1] ?? 0) + 5}`)
   await expect(a.locator('.lab-dice')).toContainText('+5 Conserva de carnes y frutas')
-  // Su vida cuenta un solo dado: 3d25+10 de Constitución son 35 × 5.
-  await b.getByLabel('Añadir criatura').selectOption({ label: 'Corta-Nubes (Adulto), alta' }); await expect(b.getByLabel('Vida')).toHaveValue('175'); await b.getByRole('button', { name: 'Quitar' }).click()
+  // Su vida sale solo de la estadística: 3d25+10 de Constitución son 25 × 5.
+  await b.getByLabel('Añadir criatura').selectOption({ label: 'Corta-Nubes (Adulto), alta' }); await expect(b.getByLabel('Vida')).toHaveValue('125'); await b.getByRole('button', { name: 'Quitar' }).click()
   // Una criatura no esquiva por su cuenta; se le puede pedir.
   await b.getByLabel('Añadir criatura').selectOption({ label: 'Salamandras (Juvenil), media' })
   await page.getByLabel('Combates').fill('150'); await run.click()
