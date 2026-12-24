@@ -61,8 +61,8 @@ pub struct Stealth {
     pub oculto: i64, pub oculto_dado: String, pub cura: i64, pub golpe: String, pub tipo: String,
     /// Los golpes desde sigilo contra él no tienen ventaja ninguna.
     pub centinela: bool,
-    /// Al buscar: ventaja, dados, fijo, si puede usar Destreza, recarga si lo hace como acción menor, metros en los que nadie se le esconde y gritos que descubren a 2 m.
-    pub ve_ventaja: i64, pub ve_bono: String, pub ve_mas: i64, pub ve_destreza: bool, pub ve_menor: i64, pub ve_cerca: i64, pub eco: i64,
+    /// Al buscar: ventaja, dados, fijo, si puede usar Destreza, otras estadísticas cuyos puntos suma («Arcano+Destreza»), recarga si lo hace como acción menor, metros en los que nadie se le esconde y gritos que descubren a 2 m.
+    pub ve_ventaja: i64, pub ve_bono: String, pub ve_mas: i64, pub ve_destreza: bool, pub ve_stat: String, pub ve_menor: i64, pub ve_cerca: i64, pub eco: i64,
 }
 /// Rasgos que siempre están activos y no caben en un estado.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -191,6 +191,10 @@ impl Battle<'_> {
     /// `Combat` ordena por iniciativa: el id lleva la posición original.
     fn who(&self, i: usize) -> usize { self.f(i).id.parse().unwrap_or(0) }
     fn mem(&self, i: usize) -> &Member { &self.m[self.who(i)] }
+    /// Rivales a los que puede atacar o afectar: a quien está escondido no le llega nada hasta que lo encuentran.
+    fn seen(&self, i: usize) -> Vec<usize> { self.foes(i).into_iter().filter(|t| !self.hidden(*t)).collect() }
+    /// Los de su bando a los que puede ir a parar un golpe: nadie golpea a quien no ve.
+    fn in_view(&self, i: usize) -> Vec<usize> { self.allies(i).into_iter().filter(|t| !self.hidden(*t)).collect() }
     fn foes(&self, i: usize) -> Vec<usize> { (0..self.c.fighters.len()).filter(|j| self.f(*j).side != self.f(i).side && self.f(*j).active()).collect() }
     fn allies(&self, i: usize) -> Vec<usize> { (0..self.c.fighters.len()).filter(|j| self.f(*j).side == self.f(i).side && self.f(*j).active()).collect() }
     fn dist(&self, i: usize, t: usize) -> i64 { (self.f(i).pos - self.f(t).pos).abs() }
@@ -297,9 +301,9 @@ impl Battle<'_> {
     /// Objetivos a los que puede dirigir un ataque desde donde queda.
     fn targets(&self, i: usize, stat: &str, reach: Option<(i64, i64)>, area: bool, walk: i64) -> Vec<usize> {
         let (lo, hi) = reach.unwrap_or_else(|| self.reach(i, stat));
-        let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.foes(i).into_iter().find(|j| self.f(*j).id == e.obliga && !self.hidden(*j)));
-        let mut l: Vec<usize> = self.foes(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
-            .filter(|t| area || !self.hidden(*t)).filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect();
+        let forced = self.f(i).effects.iter().find(|e| !e.obliga.is_empty()).and_then(|e| self.seen(i).into_iter().find(|j| self.f(*j).id == e.obliga));
+        let mut l: Vec<usize> = self.seen(i).into_iter().filter(|t| self.after(i, *t, walk).is_some_and(|d| d <= hi && (area || d >= lo)))
+            .filter(|t| stat == "Destreza" || !self.f(*t).effects.iter().any(|e| e.intocable)).filter(|t| area || forced.is_none_or(|x| x == *t)).collect();
         if !area && forced.is_none() { self.prefer(i, &mut l); }
         l
     }
@@ -467,7 +471,7 @@ impl Battle<'_> {
         let mut base = if s.otra { self.threat[i] } else { 0.0 };
         let rate = self.rate(i);
         // Lo que solo vale contra el marcado se apunta al que más pega.
-        let prey = if s.marca { Some(self.foes(i).into_iter().filter(|t| !s.otro_marcado || prey_now != Some(self.who(*t))).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]))?) } else { None };
+        let prey = if s.marca { Some(self.seen(i).into_iter().filter(|t| !s.otro_marcado || prey_now != Some(self.who(*t))).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]))?) } else { None };
         let share = prey.map_or(1.0, |t| self.threat[t] / self.total(&self.foes(i)));
         for e in &s.propio { base += self.state_value(i, i, e, left) * if s.marca { 0.8 } else { 1.0 }; }
         if s.uno { base += self.chosen(i, s, left)?.1; }
@@ -482,7 +486,7 @@ impl Battle<'_> {
             if s.limpia || s.limpia_dano { base += team.iter().filter(|t| !s.solo || **t == i).map(|t| self.cleanse(i, *t, s, left)).sum::<f64>(); }
         }
         if s.oculta == "total" && !self.hidden(i) && !self.watched(i) && self.foes(i).iter().all(|t| self.beats(i, *t, &s.mayor)) { base += self.lurk(i, 13 + self.wit(i), left) * (1.0 + 0.7 * (left - 1.0).clamp(0.0, 2.0)); }
-        if s.prolonga > 0 { base += self.foes(i).iter().filter(|t| self.beats(i, **t, &s.mayor)).map(|t| self.f(*t).effects.iter().filter(|e| harmful(e) && e.turnos < 900 && e.nombre != "Descubierto").map(|e| { let mut e = e.clone(); e.nombre.push('·'); e.turnos = s.prolonga; self.state_value(i, *t, &e, left) }).sum::<f64>()).sum::<f64>(); }
+        if s.prolonga > 0 { base += self.seen(i).iter().filter(|t| self.beats(i, **t, &s.mayor)).map(|t| self.f(*t).effects.iter().filter(|e| harmful(e) && e.turnos < 900 && e.nombre != "Descubierto").map(|e| { let mut e = e.clone(); e.nombre.push('·'); e.turnos = s.prolonga; self.state_value(i, *t, &e, left) }).sum::<f64>()).sum::<f64>(); }
         if s.flechas > 0 { base += self.mean(i, "1dDestreza") * 0.45 * s.flechas as f64; if self.memo(i).arrows.0 > 0 { return None; } }
         if s.trae { let far = |t: usize| { let (lo, hi) = self.reach(t, &self.best_strike(t).0); let ok = |p: i64| self.foes(t).iter().any(|e| { let d = (self.f(*e).pos - p).abs(); d >= lo && d <= hi }); !ok(self.f(t).pos) && ok(self.f(i).pos) }; base += team.iter().filter(|t| **t != i && self.dist(i, **t) <= 3 && far(**t)).map(|t| self.threat[*t] * 0.7).fold(0.0, f64::max); }
         if s.manda { base += self.helper(i).map_or(0.0, |x| x.1.value); }
@@ -494,12 +498,12 @@ impl Battle<'_> {
         if s.hueco == "regular" && !bard.is_empty() { let x = self.mean(i, bard); base += rate * team.iter().map(|t| self.aid(i, *t, x, left)).sum::<f64>(); }
         base -= s.coste_pct / 100.0 * self.f(i).hp_max as f64 * 0.6;
         let hits = s.golpes > 0;
-        if !hits && s.empuja > 0 { return self.foes(i).into_iter().filter(|t| self.dist(i, *t) <= 1 && (self.trato(i).distancia == "lejos" || self.f(i).hp * 2 < self.f(i).hp_max)).min_by_key(|t| self.dist(i, *t)).map(|t| Plan { what: Do::Skill(k), to: vec![t], walk: 0, value: 1.0 }); }
+        if !hits && s.empuja > 0 { return self.seen(i).into_iter().filter(|t| self.dist(i, *t) <= 1 && (self.trato(i).distancia == "lejos" || self.f(i).hp * 2 < self.f(i).hp_max)).min_by_key(|t| self.dist(i, *t)).map(|t| Plan { what: Do::Skill(k), to: vec![t], walk: 0, value: 1.0 }); }
         if !hits && s.enemigos.is_empty() { return (base > 0.0).then_some(Plan { what: Do::Skill(k), to: prey.into_iter().collect(), walk: 0, value: base }); }
         let (stat, extra, kind) = self.swing(i, s);
         let n = s.objetivos.max(1) as usize;
         for w in if s.hueco == "menor" { vec![0] } else { self.walks(i) } {
-            let mut each: Vec<(usize, f64)> = if hits { self.targets(i, &stat, s.alcance, n > 1, w) } else { self.foes(i).into_iter().filter(|t| s.alcanza > 9 || !self.hidden(*t)).collect() }.into_iter().filter(|t| self.beats(i, *t, &s.mayor)).map(|t| {
+            let mut each: Vec<(usize, f64)> = if hits { self.targets(i, &stat, s.alcance, n > 1, w) } else { self.seen(i) }.into_iter().filter(|t| self.beats(i, *t, &s.mayor)).map(|t| {
                 let mut v = 0.0;
                 let mut p = 1.0;
                 if hits {
@@ -650,7 +654,7 @@ impl Battle<'_> {
     /// Un golpe con todo lo que ocurre alrededor: quién lo recibe, cómo reacciona y qué provoca.
     #[allow(clippy::too_many_arguments)]
     fn hit(&mut self, i: usize, mut t: usize, stat: &str, extra: &str, kind: &str, mut a: Attack, back: bool) -> Res<i64> {
-        if !self.f(i).active() || !self.f(t).active() { return Ok(0); }
+        if !self.f(i).active() || !self.f(t).active() || self.f(i).side != self.f(t).side && self.hidden(t) { return Ok(0); }
         let hid = !back && self.hidden(i);
         let sneak = hid && a.mode != "defendido" && self.sneaks(i, t);
         if sneak { a.mode = "sigilo"; }
@@ -668,14 +672,14 @@ impl Battle<'_> {
         let mut e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
         if !a.area && !back {
             // El guerrero en guardia recibe todos los golpes contra los suyos.
-            if !self.f(t).effects.iter().any(|e| e.guarda) { if let Some(x) = self.allies(t).into_iter().find(|x| *x != t && *x != i && self.f(*x).effects.iter().any(|e| e.guarda)) {
+            if !self.f(t).effects.iter().any(|e| e.guarda) { if let Some(x) = self.in_view(t).into_iter().find(|x| *x != t && *x != i && self.f(*x).effects.iter().any(|e| e.guarda)) {
                 let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); self.c.say(format!("{n} intercepta el golpe contra {m}.")); t = x; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
             } }
-            if self.traits(t).aroma && self.dist(i, t) < 4 { let l: Vec<usize> = self.allies(t).into_iter().filter(|x| *x != t && *x != i).collect(); if !l.is_empty() && self.c.rng.die(4) == 4 {
+            if self.traits(t).aroma && self.dist(i, t) < 4 { let l: Vec<usize> = self.in_view(t).into_iter().filter(|x| *x != t && *x != i).collect(); if !l.is_empty() && self.c.rng.die(4) == 4 {
                 let x = l[self.c.rng.die(l.len() as i64) as usize - 1]; let (n, m) = (self.f(t).name.clone(), self.f(x).name.clone()); self.c.say(format!("El aroma de {n} confunde a su rival: el golpe va a {m}.")); t = x; e = self.est(i, t, stat, &extra, a.plain, open, &kind, false);
             } }
             // Un aliado con una habilidad para cubrir recibe el golpe si así se pierde menos.
-            if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != t && *x != i).find_map(|x| ready(self, x, "cubre").map(|k| (x, k))) {
+            if let Some((x, k)) = self.in_view(t).into_iter().filter(|x| *x != t && *x != i).find_map(|x| ready(self, x, "cubre").map(|k| (x, k))) {
                 let y = self.est(i, x, stat, &extra, a.plain, open, &kind, false);
                 if (y.e < e.e * 0.8 || e.kill > 0.4) && y.kill < 0.2 { self.spend(x, k); let (n, m) = (self.f(x).name.clone(), self.f(t).name.clone()); self.c.fighters[x].used_defense = true; self.c.say(format!("{n} se interpone por {m}.")); t = x; e = y; }
             }
@@ -687,8 +691,8 @@ impl Battle<'_> {
                 else { self.wait(x, "supremo", 3); *self.out[w].used.entry("Sacrificio Supremo".into()).or_default() += 1; self.c.say(format!("{n} se sacrifica por {m}.")); t = x; open = true; a.mode = "sacrificio"; e = self.est(i, t, stat, &extra, a.plain, true, &kind, false); }
             }
             // El cantor desvía el golpe a otro del bando, que recibe la mitad.
-            if e.e >= self.f(t).hp as f64 * 0.2 { if let Some((x, k)) = self.allies(t).into_iter().filter(|x| *x != i).find_map(|x| ready(self, x, "desvia").filter(|k| x == t || !self.mem(x).habilidades[*k].solo).map(|k| (x, k))) {
-                let to = if x != t { Some(x) } else { self.allies(t).into_iter().filter(|y| *y != t).max_by_key(|y| self.f(*y).hp + self.f(*y).armor) };
+            if e.e >= self.f(t).hp as f64 * 0.2 { if let Some((x, k)) = self.in_view(t).into_iter().filter(|x| *x != i).find_map(|x| ready(self, x, "desvia").filter(|k| x == t || !self.mem(x).habilidades[*k].solo).map(|k| (x, k))) {
+                let to = if x != t { Some(x) } else { self.in_view(t).into_iter().filter(|y| *y != t).max_by_key(|y| self.f(*y).hp + self.f(*y).armor) };
                 if let Some(y) = to.filter(|y| { let z = self.est(i, *y, stat, &extra, a.plain, open, &kind, false).e / 2.0; z < e.e * 0.8 && z < self.f(*y).hp as f64 * 0.7 }) {
                     self.spend(x, k); self.c.fighters[x].used_defense = true;
                     let (n, m, o) = (self.f(x).name.clone(), self.f(t).name.clone(), self.f(y).name.clone());
@@ -706,7 +710,7 @@ impl Battle<'_> {
             if self.f(t).effects.iter().any(|x| x.evita) { let n = self.f(t).name.clone(); self.c.fighters[t].effects.retain(|x| !x.evita); self.c.say(format!("{n} evita el ataque de {}.", self.f(i).name)); return Ok(0); }
             // Cambiar de sitio con otro para que reciba el golpe en su lugar.
             if e.e >= self.f(t).hp as f64 * 0.12 { if let Some(k) = ready(self, t, "sabotea") {
-                let to = self.foes(t).into_iter().filter(|x| *x != i).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]));
+                let to = self.seen(t).into_iter().filter(|x| *x != i).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b]));
                 if let Some(x) = to {
                     self.spend(t, k); self.c.fighters[t].used_defense = true;
                     let mine = self.throw(t, &self.mem(t).habilidades[k].tira.clone()); let theirs = self.throw(i, &join(&format!("1d{stat}"), &extra));
@@ -853,7 +857,7 @@ impl Battle<'_> {
             if !back && self.f(t).active() {
                 if tt.descarga > 0 && self.dist(i, t) <= 1 && self.c.rng.die(10) >= tt.descarga { self.put(t, i, &Effect { nombre: "Paralizado".into(), turnos: 1, sin_atacar: true, ..Default::default() }); }
                 // El cuerpo ardiente responde a un crítico con un ataque de Arcano a dos objetivos.
-                if crit && tt.contraataca { for x in self.foes(t).into_iter().take(2) { self.hit(t, x, "Arcano", "", "Carnífice", Attack { area: true, ..Default::default() }, true)?; } }
+                if crit && tt.contraataca { for x in self.seen(t).into_iter().take(2) { self.hit(t, x, "Arcano", "", "Carnífice", Attack { area: true, ..Default::default() }, true)?; } }
             }
         } else if self.mem(t).rasgos.racha_fallo.1 > 0 { *self.live[wt].streak.entry((wi, MISS)).or_default() += 1; }
         self.after_hit(i, t, d, crit, reaction, open, back, a.area)?;
@@ -870,7 +874,7 @@ impl Battle<'_> {
     /// Quién puede recibir el golpe por `t`: verdadero si lo protege y se defiende, falso si se sacrifica sin defenderse.
     fn guardian(&self, i: usize, t: usize, e: &Est, est: impl Fn(&Self, usize, bool) -> Est, open: bool) -> Option<(usize, bool)> {
         let free = |x: &usize| *x != t && *x != i && !self.mem(*x).bestia && !self.f(*x).used_defense && !self.f(*x).lose_turn && self.trato(*x).protege != "nunca";
-        for x in self.allies(t).into_iter().filter(free) {
+        for x in self.in_view(t).into_iter().filter(free) {
             let always = self.trato(x).protege == "siempre";
             if self.traits(x).protector && self.dist(x, t) == 0 && !self.f(x).cds.contains_key("proteger") { let y = est(self, x, open); if y.kill < 0.2 && (always || y.e < e.e * 0.85 || e.kill > 0.4) { return Some((x, true)); } }
             if !self.f(x).cds.contains_key("supremo") && (e.kill > 0.5 || always && e.e > self.f(t).hp as f64 * 0.25) { let y = est(self, x, true); if y.kill < 0.1 && y.e < self.f(x).hp as f64 * 0.5 { return Some((x, false)); } }
@@ -977,7 +981,7 @@ impl Battle<'_> {
         for e in &s.propio { let mut e = e.clone(); if s.marca { if let Some(x) = to.first() { e.contra = self.f(*x).id.clone(); } } self.put(i, i, &e); }
         if s.marca { if let Some(x) = to.first() { let w = self.who(*x); self.note(i).mark = Some(w); } }
         if s.quieto { self.c.fighters[i].effects.push(Effect { nombre: "Concentrado".into(), turnos: 1 + i64::from(i == self.c.turn), sin_defensa: true, ..Default::default() }); }
-        if s.prolonga > 0 { for t in self.foes(i) { if self.beats(i, t, &s.mayor) { for e in &mut self.c.fighters[t].effects { if harmful(e) && e.turnos < 900 { e.turnos += s.prolonga; } } } } }
+        if s.prolonga > 0 { for t in self.seen(i) { if self.beats(i, t, &s.mayor) { for e in &mut self.c.fighters[t].effects { if harmful(e) && e.turnos < 900 { e.turnos += s.prolonga; } } } } }
         if s.flechas > 0 { let x = self.f(i).faces("Destreza") as usize; self.note(i).arrows = (s.flechas, 3, x); let w = self.who(i); self.live[w].ready.insert(k, 9000); }
         if s.trae { let ideal = |b: &Self, t: usize, p: i64| { let (lo, hi) = b.reach(t, &b.best_strike(t).0); b.foes(t).iter().any(|e| { let d = (b.f(*e).pos - p).abs(); d >= lo && d <= hi }) }; let p = self.f(i).pos;
             if let Some(t) = self.allies(i).into_iter().filter(|t| *t != i && self.dist(i, *t) <= 3 && !ideal(self, *t, self.f(*t).pos) && ideal(self, *t, p)).max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { self.c.fighters[t].pos = p; let m = format!("{} acude junto a {n}.", self.f(t).name); self.c.say(m); self.c.fighters[t].effects.push(Effect { nombre: "En marcha".into(), turnos: 1, sin_menor: true, ..Default::default() }); } }
@@ -1074,7 +1078,12 @@ impl Battle<'_> {
     fn slinks(&self, i: usize, dc: i64) -> f64 { let s = &self.mem(i).rasgos.sigilo; odds(dc as f64 - s.mas as f64 - self.mean(i, &s.bono) - self.wit(i) as f64, s.ventaja) }
     /// Lo que hay que sacar para encontrar a `t`: superar su tirada, con 1 menos por cada turno que lleva escondido.
     fn cover_of(&self, t: usize) -> i64 { self.live[self.who(t)].hid.as_ref().map_or(0, |h| (if h.firm && h.loud { h.roll / 2 } else { h.roll }) + self.mem(t).rasgos.sigilo.oculto - h.turns + 1) }
-    fn eyes(&self, i: usize) -> i64 { let f = self.f(i); let x = f.stat("Inteligencia"); if self.mem(i).rasgos.sigilo.ve_destreza { x.max(f.stat("Destreza")) } else { x } }
+    /// Puntos con los que busca: 20 de Inteligencia y 10 de Arcano, si los suma, son 30, o sea 1d20+3.
+    fn eyes(&self, i: usize) -> i64 {
+        let (f, s) = (self.f(i), &self.mem(i).rasgos.sigilo);
+        let x = f.stat("Inteligencia");
+        (if s.ve_destreza { x.max(f.stat("Destreza")) } else { x }) + s.ve_stat.split('+').filter_map(crate::docs::stat).map(|k| f.stat(k)).sum::<i64>()
+    }
     fn finds(&self, i: usize, t: usize, dc: i64) -> f64 {
         let s = &self.mem(i).rasgos.sigilo;
         odds(dc as f64 - s.ve_mas as f64 - self.mean(i, &s.ve_bono) + self.mean(t, &self.mem(t).rasgos.sigilo.oculto_dado) - (self.eyes(i) / int(self.r, "/desafio/puntos_por_modificador", 10).max(1)) as f64, s.ve_ventaja)
@@ -1145,10 +1154,11 @@ impl Battle<'_> {
             for x in self.foes(i) { if self.hidden(x) && self.dist(i, x) <= 2 { self.reveal(x); } }
             return;
         }
-        let (dc, st) = (self.cover_of(t) - s.ve_mas - self.throw(i, &s.ve_bono) + self.throw(t, &self.mem(t).rasgos.sigilo.oculto_dado.clone()), self.eyes(i));
-        let c = challenge(st, dc, s.ve_ventaja.signum(), self.r, &mut self.c.rng);
+        let (dc, more, st) = (self.cover_of(t) + self.throw(t, &self.mem(t).rasgos.sigilo.oculto_dado.clone()), s.ve_mas + self.throw(i, &s.ve_bono), self.eyes(i));
+        let c = challenge(st, dc - more, s.ve_ventaja.signum(), self.r, &mut self.c.rng);
+        let (plus, all) = (int(&c, "/modifier", 0) + more, int(&c, "/total", 0) + more);
         let m = self.f(t).name.clone();
-        if c["success"] == true { self.c.say(format!("{n} busca a {m} y lo encuentra.")); self.reveal(t); } else { self.c.say(format!("{n} busca a {m} y no lo encuentra.")); }
+        if c["success"] == true { self.c.say(format!("{n} busca a {m} y lo encuentra: 1d20+{plus} = {all} contra {dc}.")); self.reveal(t); } else { self.c.say(format!("{n} busca a {m} y no lo encuentra: 1d20+{plus} = {all} contra {dc}.")); }
     }
     /// A quién buscar y cuánto vale hacerlo.
     fn hunt(&self, i: usize) -> Option<Plan> {
@@ -1185,7 +1195,7 @@ impl Battle<'_> {
         // Las flechas que nadie provocó caen sobre un rival al tercer turno.
         let (n, left, die) = self.memos[w].arrows;
         if die > 0 && (n == 0 || left <= 0) {
-            if n > 0 { if let Some(t) = self.foes(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { for _ in 0..n { if self.f(t).active() { let (a, d) = (self.c.rng.die(die as i64), { let x = self.f(t).faces("Constitución"); self.c.rng.die(x) }); if a > d { self.wound(i, t, a - d, "flecha suspendida"); self.put(i, t, &STUNNED); } } } } }
+            if n > 0 { if let Some(t) = self.seen(i).into_iter().max_by(|a, b| self.threat[*a].total_cmp(&self.threat[*b])) { for _ in 0..n { if self.f(t).active() { let (a, d) = (self.c.rng.die(die as i64), { let x = self.f(t).faces("Constitución"); self.c.rng.die(x) }); if a > d { self.wound(i, t, a - d, "flecha suspendida"); self.put(i, t, &STUNNED); } } } } }
             self.memos[w].arrows = (0, 0, 0);
             if let Some(k) = self.m[w].habilidades.iter().position(|s| s.flechas > 0) { self.live[w].ready.insert(k, self.m[w].habilidades[k].cd + 1); }
         } else if die > 0 { self.memos[w].arrows.1 -= 1; }
@@ -1285,7 +1295,7 @@ impl Battle<'_> {
             self.c.fighters[i].used_regular = true;
             self.weigh();
             let s = &m.habilidades[k];
-            let mut to: Vec<usize> = self.foes(i).into_iter().filter(|t| s.objetivos > 1 || s.alcanza > 9 || !self.hidden(*t)).collect();
+            let mut to = self.seen(i);
             to.sort_by(|a, b| self.threat[*b].total_cmp(&self.threat[*a]));
             to.truncate(s.objetivos.max(s.alcanza).max(1) as usize);
             return self.cast(i, k, &to, true);

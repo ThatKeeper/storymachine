@@ -245,7 +245,7 @@ const SHADE: Record<string, (t: string, b: Body) => { sigilo?: Row; night?: Row;
   'arma biologica': () => ({ sigilo: { tipo: 'Cortante' }, says: 'Sus golpes desde el sigilo hacen daño Cortante' }),
   'vision aerea': () => ({ sigilo: { ve_cerca: 3 }, says: 'Nadie puede esconderse a 3 metros o menos' }),
   'salto del nenufar': () => ({ keep: true, sigilo: { entra: true }, says: 'Puede esconderse' }),
-  'ecolocalizacion depredadora': (_t, b) => ({ menor: true, sigilo: { ve_menor: 5, ve_bono: die(b, 'Inteligencia', 1, true) }, says: 'Busca a quien se esconde como acción menor y suma su dado de Inteligencia. Recarga de 5 turnos' }),
+  'ecolocalizacion depredadora': () => ({ menor: true, sigilo: { ve_menor: 5, ve_stat: 'Inteligencia' }, says: 'Busca a quien se esconde como acción menor y suma otra vez su Inteligencia (+1 por cada 10 puntos). Recarga de 5 turnos' }),
   'vuelo de sombras': () => ({ menor: true, sigilo: { entra: true, menor: true, recarga: 6, ventaja: 1, ve_menor: 6, ve_ventaja: 1 }, says: 'Se esconde y busca como acción menor, con ventaja. Recarga de 6 turnos cada cosa' }),
 }
 /** Habilidades cuya redacción pide una lectura propia. Devuelve texto si no se puede simular. */
@@ -401,7 +401,8 @@ export function explain(s: Row): string {
 export function creature(f: Beast, name: string, perPoint: number) {
   const b: Body = { stats: Object.fromEntries(STATS.map((s) => [s, 1])), bonus: {}, count: {} }, own: string[] = []
   for (const [k, v] of f.dice) { const s = stat(k), m = /(\d*)d(\d+)\s*(?:\+\s*(\d+))?/.exec(v); if (!s || !m) continue; b.stats[s] = +m[2]; b.count[s] = +m[1] || 1; b.bonus[s] = +(m[3] ?? 0); own.push(s) }
-  const hp = (full(b, 'Constitución') + (b.bonus['Constitución'] ?? 0)) * perPoint
+  // Para la vida solo cuenta un dado: 3d20+15 son 20+15 puntos.
+  const hp = (b.stats['Constitución'] + (b.bonus['Constitución'] ?? 0)) * perPoint
   const ataques: Strike[] = own.filter((s) => s !== 'Constitución').map((s) => ({ name: s, stat: s, extra: '', kind: 'Normal' }))
   return { fighter: { name, ...b, hp, hp_max: hp, anomalous: true } as Row, ataques, moves: f.skills.filter((s) => s.name).map((s, k) => readWritten(s, k, b, name)) }
 }
@@ -491,7 +492,7 @@ export const gearMoves = (gear: Row[], counted: (text: string, kind: string) => 
   if ((m = /\+(\d*d?\d+) a las tiradas (?:de|para entrar en) sigilo/i.exec(text))) return /noche/i.test(text) ? dark(`De noche, +${m[1]} al esconderse`, undefined, plus(m[1])) : dark(`+${m[1]} al esconderse`, plus(m[1]))
   if (/en sigilo a 3 metros o menos[^]*detectados autom/i.test(text)) return dark('Nadie puede esconderse a 3 metros o menos', { ve_cerca: 3 })
   if (/desde sigilo contra ti pierden/i.test(text)) return dark('Los golpes desde el sigilo contra él se defienden como cualquiera', { centinela: true })
-  if (/destreza a las acciones de detectar sigilo/i.test(text)) return dark('Suma su dado de Destreza al buscar a quien se esconde', { ve_bono: '1dDestreza' })
+  if (/destreza a las acciones de detectar sigilo/i.test(text)) return dark('Al buscar a quien se esconde suma su Destreza a su Inteligencia', { ve_stat: 'Destreza' })
   const got = mineral(text, g.kind, g.stats?.[0] ?? '', x.name)
   return typeof got === 'string' ? { ...out, why: got, says: got } : [got].flat().map((x, k) => ({ ...out, id: k ? `${out.id}-${k}` : out.id, ...x, slot: x.skill?.hueco ?? 'pasiva' }))
 }))

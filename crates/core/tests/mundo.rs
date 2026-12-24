@@ -316,6 +316,47 @@ fn laboratorio_reproducible() {
     for bad in [vec![one("A", "A", json!({}))], (0..17).map(|k| one("A", if k > 8 { "B" } else { "A" }, json!({}))).collect(), vec![one("A", "A", json!({"ataques": []})), one("B", "B", json!({}))]] { t.no("lab.battle", json!({"members": bad})); }
 }
 
+/// A quien está escondido no le llega nada de sus rivales, ni en área ni de rebote, hasta que lo encuentran.
+#[test]
+fn laboratorio_nadie_ataca_a_quien_no_ve() {
+    let t = T::new();
+    let one = |n: &str, side: &str, extra: Value| { let mut m = json!({"fighter": fighter(n, side, 25), "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": n}); for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); } m };
+    let shade = |late: bool| one("Ana", "A", json!({"trato": {"sigilo": if late { "final" } else { "" }}, "rasgos": {"sigilo": {"entra": true, "menor": true, "ventaja": 1, "mas": 4}}, "habilidades": [{"name": "Dagas", "hueco": "regular", "cd": 3, "golpes": 3, "objetivos": 1, "acecha": true}]}));
+    let foe = json!({"bestia": true, "rasgos": {"contraataca": true}, "habilidades": [
+        {"name": "Barrido", "hueco": "regular", "cd": 1, "golpes": 1, "objetivos": 5},
+        {"name": "Chillido", "hueco": "menor", "cd": 1, "alcanza": 99, "enemigos": [{"nombre": "Aturullado", "turnos": 2, "menos_ataque": "2"}]},
+        {"name": "Tormenta", "hueco": "regular", "cd": 4, "golpes": 1, "objetivos": 5, "prepara": 1}]});
+    let (mut hid, mut found) = (0, 0);
+    for seed in 1..=60 {
+        // Con y sin un compañero que podría cubrirla o al que podrían cubrir.
+        let mut team = vec![shade(seed % 3 > 0), one("Bruto", "B", foe.clone())];
+        if seed % 2 == 0 { team.push(one("Leo", "A", json!({"habilidades": [{"name": "Desvío", "hueco": "defensiva", "cd": 1, "defensa": "desvia"}]}))); }
+        let x = t.ok("lab.battle", json!({"members": team, "runs": 1, "seed": seed.to_string(), "escondite": 5}));
+        let mut dark = false;
+        for l in x["sample"]["log"].as_array().unwrap().iter().filter_map(Value::as_str) {
+            if l == "Ana entra en sigilo." { dark = true; hid += 1; } else if l == "Ana sale del sigilo." { dark = false; }
+            if l.contains("busca a Ana") && l.contains("lo encuentra") && !l.contains("no lo") { found += 1; }
+            assert!(!(dark && (l.contains(" ataca a Ana ") || l.starts_with("Ana: Aturullado"))), "semilla {seed}: {l}\n{}", x["sample"]["log"]);
+        }
+    }
+    assert!(hid > 40 && found > 5, "{hid} veces escondida, {found} encontrada");
+}
+
+/// Quien suma otra estadística al buscar suma los puntos: 20 de Inteligencia y 10 de Arcano son 1d20+3.
+#[test]
+fn laboratorio_buscar_con_dos_estadisticas() {
+    let t = T::new();
+    let go = |see: Value| {
+        let mut b = fighter("B", "B", 5); b["stats"]["Inteligencia"] = json!(20); b["stats"]["Arcano"] = json!(10);
+        let a = json!({"fighter": fighter("A", "A", 25), "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": "A", "trato": {"sigilo": "final"}, "rasgos": {"sigilo": {"entra": true, "menor": true, "ventaja": 1}}});
+        let b = json!({"fighter": b, "ataques": [{"name": "Fuerza", "stat": "Fuerza", "kind": "Normal"}], "grupo": "B", "bestia": true, "rasgos": {"sigilo": see}});
+        (1..40).flat_map(|s| t.ok("lab.battle", json!({"members": [a, b], "runs": 1, "seed": s.to_string(), "escondite": 5}))["sample"]["log"].as_array().unwrap().iter().filter_map(|l| l.as_str().filter(|l| l.contains("B busca a A")).map(String::from)).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    let (one, two) = (go(json!({})), go(json!({"ve_stat": "Arcano"})));
+    assert!(!one.is_empty() && one.iter().all(|l| l.contains("1d20+2")), "{one:?}");
+    assert!(!two.is_empty() && two.iter().all(|l| l.contains("1d20+3")), "{two:?}");
+}
+
 #[test]
 fn laboratorio_con_sigilo() {
     let t = T::new();

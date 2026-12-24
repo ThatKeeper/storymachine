@@ -36,6 +36,9 @@
 - **D-29** (autor) El Mapa del Mundo Conocido de `ThatKeeper/DnD-tools` vive dentro de la aplicación (`src/mapa`), sin su rastreador de combate. Cada nombre del mapa es un lugar con ficha: nombre, sitio y tipo son los mismos en los dos lados. Las tres notas al margen («¡No navegar!» y compañía) no son lugares. Los nombres entran como canon por ser del autor, sin resumen: el mapa no dice nada más de ellos. Marcadores, rutas y etiquetas se guardan con el mundo y van en sus copias.
 - **D-30** (autor) Hay un solo mundo para todos, en una base Postgres conectada en Vercel. Cualquiera que entra lee, crea, cambia y borra, sin clave; las fotos de los documentos conservan la suya. Se fusiona campo a campo y gana lo último que llega. Los datos antiguos de cada navegador se suben solos y nunca pisan lo que ya hay. Lo borrado queda marcado en la base, no eliminado.
 - **D-31** (autor) En el laboratorio cuenta todo menos la magia y las invocaciones, y el dado final sale de las piezas puestas. Las criaturas no esquivan ni usan el ataque de sacrificio salvo que una habilidad suya lo permita. Cada combatiente tiene su propio comportamiento, que se elige en su ficha. La acción menor va antes que la regular cuando la aprovecha. Sentencia Latente (Ejecutor) y Presencia del Adalid empiezan activas en el turno 0 sin gastar acción.
+- **D-32** (autor) En el laboratorio, a quien está en sigilo no se le puede atacar hasta que lo encuentran o sale por sí mismo. Tampoco le llegan ataques en área, golpes desviados ni estados de sus rivales. Esconderse es acción regular; con el Errante, menor.
+- **D-33** (autor) Quien tiene una habilidad para sumar otra estadística al Detectar Sigilo suma los puntos, no un dado: 20 de Inteligencia y 10 de Arcano son 1d20+3.
+- **D-34** (autor) La vida de una criatura cuenta un solo dado de Constitución: con 3d20+15 son (20 + 15) × 5.
 
 ## Interpretaciones de reglas
 Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cambia.
@@ -55,7 +58,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Las mejoras del yunque suman a la misma estadística que la calidad. Al llegar a +5 se abre una ranura de mineral más.
 - La reducción de 5 de las armaduras pesadas se resta al final, después de defensa y crítico. Un instrumento cambia su daño solo si el personaje tiene Armamento Danzante.
 - El equipo guardado ocupa un hueco de la mochila; el puesto, ninguno.
-- Laboratorio: la vida de una criatura no está en los documentos. Se usa la regla de los personajes, (caras × dados + bono de Constitución) × 5, y se puede cambiar en cada criatura.
+- Laboratorio: la vida de una criatura no está en los documentos. Se usa la regla de los personajes con un solo dado (D-34), y se puede cambiar en cada criatura.
 - Laboratorio: con varios dados (3d25), es crítico pasar del 75 % del total posible, pifia si todos salen 1 y defensa máxima si todos salen al máximo.
 - Laboratorio: el 1d2 decide el ataque básico. Una mejora ligada a una estadística solo se usa si salió ese tipo de ataque. El ataque de sacrificio queda para el modo normal.
 - Laboratorio: cuentan también los réquiems que lleva en repertorio, los genes y los minerales con efecto propio en combate. Los réquiems que tiene sin llevar aparecen sin marcar.
@@ -77,6 +80,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Laboratorio: las escaramuzas saltan solas cuando se da su condición, una por ronda. Las que un personaje no tiene se pueden probar y empiezan sin marcar.
 - Laboratorio: la comida y la bebida se toman antes del combate. La Constitución que dan suma a la defensa y no a la vida, igual que la del equipo.
 - Laboratorio: un mineral que mueve al usuario sin gastar acción le da esos metros la próxima vez que ande. Los que protegen a los aliados cercanos suman 1 a su defensa. Mystralita cuenta la mitad del daño, como Thaen. Cada mineral dice en su línea lo que se ha contado.
+- Laboratorio: al sumar otra estadística para buscar se juntan los puntos y luego se divide entre 10. La Ecolocalización Depredadora del Golgoth suma otra vez su Inteligencia. El mineral que suma Destreza al buscar sigue la misma cuenta.
 - Laboratorio: Imitador de Voces (Acechador del Abismo) se usa una vez por combate, Carisma contra Arcano. Dominio del Territorio (Golgoth) y Vigía de los Pactos (Sabuesos Entrópicos) no cuentan porque su texto pone «+1d» sin decir las caras.
 - Laboratorio: «en territorio aliado» y la madriguera de la Araña Goliath cuentan según el territorio elegido en la escena.
 

@@ -191,9 +191,9 @@ impl<'a> Battle<'a> {
             if a.enfria > 0 { let w = self.who(i); let m = self.m; for (k, v) in self.live[w].ready.iter_mut() { if *v < 900 && (a.enfria_de.is_empty() || m[w].habilidades[*k].clase == a.enfria_de) { *v -= a.enfria; } } self.live[w].ready.retain(|_, v| *v > 0); }
             if a.quita { let l = &mut self.c.fighters[i].effects; if let Some(k) = l.iter().position(|e| harmful(e) && e.turnos < 900) { let e = l.remove(k); let m = format!("{} se libra de «{}».", self.f(i).name, e.nombre); self.c.say(m); } else if a.una { self.note(i).fired.remove(&n); } }
             if a.esconde > 0 && !self.hidden(i) && !self.watched(i) { let roll = self.c.rng.die(20) + self.wit(i); self.hide(i, roll, a.esconde, false); }
-            if !a.dano_area.is_empty() { for t in self.foes(i) { if self.dist(i, t) <= a.cerca.max(1) { let x = self.throw(i, &a.dano_area); self.wound(i, t, x, "respuesta"); } } }
+            if !a.dano_area.is_empty() { for t in self.seen(i) { if self.dist(i, t) <= a.cerca.max(1) { let x = self.throw(i, &a.dano_area); self.wound(i, t, x, "respuesta"); } } }
             self.note(i).steps += a.anda;
-            if a.a_todos > 0 { for t in self.foes(i) { if self.dist(i, t) <= a.a_todos { for e in &a.a_el { self.put(i, t, e); } } } }
+            if a.a_todos > 0 { for t in self.seen(i) { if self.dist(i, t) <= a.a_todos { for e in &a.a_el { self.put(i, t, e); } } } }
             if ev == Ev::Curo { if let Some(t) = o { for e in &a.a_el { self.put(i, t, e); } } }
             if let Some(t) = o.filter(|t| self.f(*t).side != self.f(i).side && self.f(*t).active()) {
                 if !a.dano.is_empty() { let x = self.throw(i, &a.dano); self.wound(i, t, x, "respuesta"); }
@@ -271,6 +271,8 @@ impl<'a> Battle<'a> {
         let gone = (self.f(i).pos - from).abs();
         self.note(i).moved += gone; if !strong { self.note(i).steps = 0; }
         if away && strong { if let Some(t) = self.foes(i).into_iter().min_by_key(|t| self.dist(i, *t)) { self.fire(i, Ev::Alejo, Some(t)); } }
+        // Nadie responde al paso de quien no ve.
+        if self.hidden(i) { return Ok(()); }
         for t in self.foes(i) {
             if !self.f(i).active() { return Ok(()); }
             if strong { if let Some(k) = self.guard_with(t, i, "zancadilla") { self.spend(t, k); self.c.fighters[t].used_defense = true; self.put(t, i, &Effect { nombre: "Paso en falso".into(), turnos: 2, sin_regular: true, ..Default::default() }); } }
@@ -341,7 +343,7 @@ impl<'a> Battle<'a> {
     }
     /// Al acabar el turno: alargar un sangrado.
     pub(super) fn salt(&mut self, i: usize) {
-        let Some(t) = self.foes(i).into_iter().filter(|t| self.f(*t).effects.iter().any(|e| is_a(e, "sangrado") && e.turnos < 900)).max_by_key(|t| self.f(*t).hp) else { return };
+        let Some(t) = self.seen(i).into_iter().filter(|t| self.f(*t).effects.iter().any(|e| is_a(e, "sangrado") && e.turnos < 900)).max_by_key(|t| self.f(*t).hp) else { return };
         if self.trick(i, "dedo en la llaga") && self.test(i, "Inteligencia", 10) { for e in &mut self.c.fighters[t].effects { if e.nombre == "Sangrando" { e.turnos += 1; } } let m = format!("{} sangrará un turno más.", self.f(t).name); self.c.say(m); }
     }
 }
