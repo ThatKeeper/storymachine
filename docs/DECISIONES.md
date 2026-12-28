@@ -76,7 +76,7 @@ Los documentos no lo precisan y hubo que elegir. Si alguna no es la tuya, se cam
 - Sigilo: «-1 el CD para entrar en sigilo» de los Kionomo es un turno menos de espera, como en el resto de acciones. Lo mismo dicen los Ninfeé, pero la casta no se guarda en la ficha y no se cuenta.
 - Sigilo: dos armas con Thalvior suman las dos, igual que los demás dados del equipo.
 - Laboratorio: esconderse gasta la acción regular, como dice el documento, salvo para quien tiene una habilidad que lo hace con la menor. En la escena se puede poner como menor para todos.
-- Laboratorio: Daga Relámpago desde el sigilo cuenta sus dos golpes como ocultos; el asesino sale del sigilo al acabar el segundo.
+- Laboratorio: Daga Relámpago desde el sigilo solo cuenta como oculto su primer golpe. El segundo es un ataque normal, acierte o falle el primero y aunque lleve Factor Sorpresa. Confirmado por el autor.
 - Laboratorio: Sentencia Latente cuenta el turno 0 como su primera acumulación. Presencia del Adalid solo gasta la acción menor al cambiar de enemigo marcado.
 - Laboratorio: Presencia, réquiems y demás efectos sobre «el grupo» alcanzan a todo el bando. «Réquiem disonante» son los 30 réquiems.
 - Laboratorio: las escaramuzas saltan solas cuando se da su condición, una por ronda. Las que un personaje no tiene se pueden probar y empiezan sin marcar.

@@ -448,9 +448,20 @@ fn laboratorio_se_comporta_como_se_pide() {
     assert!(mark < usize::MAX && first(&format!("La marca de A sobre {prey} sube a 3 de 3")) < mark && l[mark - 1] == format!("A descarga su marca sobre {prey}: 3 cargas."), "{l:#?}");
     assert!(l.windows(2).any(|w| w[0] == "A usa Tajo." && w[1].ends_with(": 3 cargas.")), "{l:#?}");
     assert!(used(&x, 0, "Golpe con todas las cargas") > used(&hunt("libre"), 0, "Golpe con todas las cargas"));
-    // Una habilidad que sale del sigilo mantiene los dos golpes ocultos.
-    let twin = |a: bool| { let x = go(vec![one("A", "A", json!({"rasgos": {"sigilo": {"entra": true, "menor": true, "ventaja": 1}}, "habilidades": [{"name": "Daga", "hueco": "regular", "cd": 6, "golpes": 2, "objetivos": 1, "acecha": a, "si_critico": "1d10"}]})), one("B", "B", json!({}))]); (used(&x, 0, "Ataque desde sigilo"), wins(&x)) };
-    let (p, q) = (twin(true), twin(false)); assert!(p.0 > q.0 + 0.3 && p.1 > q.1, "{p:?} {q:?}");
+    // En Daga Relámpago solo el primer golpe sale del sigilo, aunque Factor Sorpresa no lo descubra.
+    let mut both = 0;
+    for seed in 1..=150 {
+        let x = t.ok("lab.battle", json!({"members": [one("A", "A", json!({"trato": {"sacrificio": "nunca"}, "rasgos": {"iniciativa": 30, "sigilo": {"entra": true, "menor": true, "ventaja": 1}, "escaramuzas": ["factor sorpresa"]}, "habilidades": [{"name": "Daga", "hueco": "regular", "cd": 6, "golpes": 2, "objetivos": 1, "acecha": true, "cuando": "oculto"}]})), one("B", "B", json!({}))], "runs": 1, "seed": seed.to_string(), "escondite": 5}));
+        let l: Vec<&str> = x["sample"]["log"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        for k in (0..l.len()).filter(|k| l[*k] == "A usa Daga.") {
+            let turn: Vec<&str> = l[k + 1..].iter().copied().take_while(|s| !s.starts_with("B ataca") && !s.starts_with("Ronda")).collect();
+            let hits: Vec<&&str> = turn.iter().filter(|s| s.starts_with("A ataca a B")).collect();
+            if hits.len() < 2 || !turn.contains(&"A golpea sin dejarse ver.") { continue; }
+            both += 1;
+            assert!(!hits[0].contains("B defiende") && ["B defiende", "B intenta esquivar", "B saca"].iter().any(|w| hits[1].contains(w)) && turn.contains(&"A sale del sigilo."), "{turn:#?}");
+        }
+    }
+    assert!(both > 5, "{both}");
     // Bonos con condición y respuestas.
     let helps = |r: Value| { let x = go(vec![one("A", "A", json!({"rasgos": r.clone()})), one("B", "B", json!({}))]); assert!(wins(&x) > wins(&plain) + 0.04, "{r}: {} contra {}", wins(&x), wins(&plain)); };
     for r in [json!({"bonos": [{"en": "ataque", "si": "vida_bajo", "n": 50, "dado": "2d10"}]}), json!({"bonos": [{"en": "defensa", "si": "siempre", "dado": "1d10"}]}), json!({"bonos": [{"en": "reduce", "si": "siempre", "dado": "3"}]}), json!({"al": [{"cuando": "defiendo", "cura": "1d10"}]}), json!({"al": [{"cuando": "recibo", "cac": 1, "dano": "1d5"}]}), json!({"fenix": true}), json!({"minimo": 12}), json!({"ante_pct": {"Normal": -30}})] { helps(r); }

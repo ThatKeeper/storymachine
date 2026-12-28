@@ -40,7 +40,7 @@ pub struct Skill {
     pub oculta: String, pub no_rompe: bool, pub pide_sigilo: bool, pub se_defiende: bool, pub si_sangra: String,
     /// Cuándo quiere el autor que se use, clase de la que viene, usos por combate y si es algo que se consume.
     pub cuando: String, pub clase: String, pub usos: i64, pub consumible: bool,
-    /// Se hace antes del primer turno sin gastar acción; no puede apuntar a su presa; todos sus golpes salen del sigilo.
+    /// Se hace antes del primer turno sin gastar acción; no puede apuntar a su presa; solo su primer golpe sale del sigilo, pase lo que pase con él.
     pub inicio: bool, pub otro_marcado: bool, pub acecha: bool,
     /// Dados para los golpes siguientes si uno es crítico, dados para el próximo ataque por cada enemigo alcanzado y si los estados piden crítico.
     pub si_critico: String, pub por_impacto: String, pub solo_critico: bool,
@@ -143,7 +143,7 @@ struct Side { dealt: i64, taken: i64, healed: i64, kills: i64, used: BTreeMap<St
 #[derive(Clone, Default)]
 struct Hid { roll: i64, turns: i64, left: i64, firm: bool, loud: bool }
 #[derive(Clone, Default)]
-struct Live { hid: Option<Hid>, hides: i64, cries: i64, quiet: bool, mark: Option<usize>, ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, hold: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
+struct Live { hid: Option<Hid>, hides: i64, cries: i64, quiet: bool, mark: Option<usize>, ready: BTreeMap<usize, i64>, streak: BTreeMap<(usize, u8), i64>, stand: Option<i64>, stood: bool, charge: Option<(i64, usize)>, pain: bool, turns: i64, again: bool, sap: bool, struck: bool, heart: bool, prey: Option<(usize, i64)>, beaten: i64 }
 
 /// Rachas: aciertos seguidos al atacar, aciertos que dan defensa y ataques fallados en su contra.
 const HIT: u8 = 0; const WARD: u8 = 1; const MISS: u8 = 2;
@@ -537,8 +537,8 @@ impl Battle<'_> {
                 if hits {
                     let extra = self.bloody(t, s, &extra);
                     let mut e = self.est_as(i, t, &stat, &extra, s.sin_bonos, s.sin_defensa || self.sneaks(i, t) && !s.se_defiende, &kind, true);
-                    // Desde el sigilo solo el primer golpe salta la defensa, salvo que la habilidad entera salga de él.
-                    if s.golpes > 1 && !s.acecha && !s.sin_defensa && !s.se_defiende && self.sneaks(i, t) { let y = self.est_as(i, t, &stat, &extra, s.sin_bonos, false, &kind, true); let k = s.golpes as f64; e = Est { e: (e.e + y.e * (k - 1.0)) / k, hit: (e.hit + y.hit * (k - 1.0)) / k, kill: e.kill.max(y.kill) }; }
+                    // Desde el sigilo solo el primer golpe salta la defensa.
+                    if s.golpes > 1 && !s.sin_defensa && !s.se_defiende && self.sneaks(i, t) { let y = self.est_as(i, t, &stat, &extra, s.sin_bonos, false, &kind, true); let k = s.golpes as f64; e = Est { e: (e.e + y.e * (k - 1.0)) / k, hit: (e.hit + y.hit * (k - 1.0)) / k, kill: e.kill.max(y.kill) }; }
                     let pct = if s.pct > 0 { s.pct as f64 / 100.0 } else { 1.0 };
                     // Los golpes se suman, pero no más allá de la vida que queda.
                     let k = if n > 1 { 1.0 } else { s.golpes as f64 };
@@ -858,7 +858,7 @@ impl Battle<'_> {
         { let m = self.note(t); if m.by == Some(wm) { m.by_row += 1 } else { m.by = Some(wm); m.by_row = 1; } }
         { let o = &mut self.out[wm]; o.tries += 1; o.lands += usize::from(d > 0); o.crits += usize::from(last.crit); o.top = o.top.max(d); }
         if reaction == "esquivar" && d == 0 { self.out[t_who].dodges += 1; }
-        if hid { *self.out[wm].used.entry("Ataque desde sigilo".into()).or_default() += 1; if shock { let m = format!("{} golpea sin dejarse ver.", self.f(i).name); self.c.say(m); self.note(i).calm = true; } else if !a.area && !self.live[wm].hold && !(ti.sigue_oculto > 0 && last.nat >= ti.sigue_oculto) { self.expose(i); } }
+        if hid { *self.out[wm].used.entry("Ataque desde sigilo".into()).or_default() += 1; if shock { let m = format!("{} golpea sin dejarse ver.", self.f(i).name); self.c.say(m); self.note(i).calm = true; } else if !a.area && !(ti.sigue_oculto > 0 && last.nat >= ti.sigue_oculto) { self.expose(i); } }
         if let Some(p) = &mut self.live[wm].prey { if p.0 == t_who { p.1 = -1; } }
         self.live_mut(t).pain = false;
         if reaction == "" && !open { if let Some(x) = self.mem(t).rasgos.ante.get(&kind).copied().filter(|_| d > 0) {
@@ -981,11 +981,10 @@ impl Battle<'_> {
             let pct = if x > 0 && s.segundo_pct > 0 { s.segundo_pct } else { s.pct };
             let (mut landed, mut sharp) = (0, false);
             let extra = self.bloody(t, s, &extra);
-            let w = self.who(i);
-            // Si la habilidad entera sale del sigilo, no se descubre hasta el último golpe.
-            self.live[w].hold = s.acecha && per > 1;
-            for _ in 0..per { let extra = if sharp { join(&extra, &s.si_critico) } else { extra.clone() }; let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else if s.se_defiende { "defendido" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; sharp |= self.c.last.crit; if d > 0 { landed += 1; dealt += d; } }
-            self.live[w].hold = false;
+            for n in 0..per {
+                // Aunque algo mantuviera oculto el primer golpe, los siguientes son normales.
+                if n > 0 && s.acecha && self.hidden(i) { self.reveal(i); }
+                let extra = if sharp { join(&extra, &s.si_critico) } else { extra.clone() }; let d = self.hit(i, t, &stat, &extra, &kind, Attack { area, plain: s.sin_bonos, pct: (pct > 0).then_some(pct), mode: if s.sin_defensa { "sacrificio" } else if s.se_defiende { "defendido" } else { "" }, reaction: if s.inesquivable { "defiende" } else { "" }, ..Default::default() }, back)?; sharp |= self.c.last.crit; if d > 0 { landed += 1; dealt += d; } }
             if landed > 0 { most += 1; }
             if landed > 0 && s.sangra_mas > 0 { let mut any = false; for e in &mut self.c.fighters[t].effects { if is_a(e, "sangrado") && e.turnos < 900 { e.turnos += s.sangra_mas; any = true; } } if any { let m = format!("{} sangrará {} turnos más.", self.f(t).name, s.sangra_mas); self.c.say(m); } }
             if landed > 0 && (!s.todos || landed == per) && (!s.solo_critico || sharp) {
